@@ -1,0 +1,92 @@
+/*
+ * 데이터 저장소
+ * 지금은 "미리보기 모드": 이 브라우저(localStorage)에만 저장됩니다.
+ * 나중에 구글 시트 + Apps Script를 연결하면 이 파일만 바꾸면 됩니다.
+ */
+const Store = (() => {
+  const KEY = 'esr-data-v1';
+
+  const SAMPLE = {
+    config: {
+      title: '재학쌤의 *독한 지구과학 공부방*',
+      subtitle: '지구과학의 낭만을 같이 한번 누려봅시다.',
+      // 맨 위 탭(메뉴). 이름·아이콘·순서를 관리자 화면에서 바꿀 수 있습니다.
+      sections: [
+        { id: 'sim', name: '시뮬레이션', icon: '🔭', kind: 'link' },
+        { id: 'material', name: '수업자료', icon: '📂', kind: 'file' },
+        { id: 'quiz', name: '문제방', icon: '✏️', kind: 'quiz' },
+      ],
+      units: ['고체 지구', '대기와 해양', '천체와 우주'],
+      subjects: ['통합과학', '지구과학', '지구시스템과학', '행성우주과학'],
+      adminPassword: '1234', // 미리보기 모드 전용. 실제 서버 연결 후에는 구글 시트에서 확인합니다.
+    },
+    items: [
+      { id: 's1', section: 'sim', icon: '🌋', title: '판 경계 탐구실', unit: '고체 지구', subjects: ['통합과학', '지구과학'],
+        desc: '발산·수렴·보존 경계에서 판이 움직이는 모습과 지형 변화를 관찰합니다.', url: '' },
+      { id: 's2', section: 'sim', icon: '☁️', title: '단열 변화와 구름 생성', unit: '대기와 해양', subjects: ['지구시스템과학'],
+        desc: '공기 덩어리를 들어 올리며 온도 변화와 상승 응결 고도를 탐구합니다.', url: '' },
+      { id: 's3', section: 'sim', icon: '🪐', title: '케플러 법칙 관찰실', unit: '천체와 우주', subjects: ['행성우주과학'],
+        desc: '이심률을 바꾸며 행성의 공전 속도와 면적 속도 일정 법칙을 확인합니다.', url: '' },
+      { id: 'm1', section: 'material', icon: '📄', title: '판 구조론 활동지', unit: '고체 지구', subjects: ['지구과학'],
+        desc: '1차시 수업 활동지입니다.', url: '', fileType: 'PDF' },
+      { id: 'm2', section: 'material', icon: '📊', title: '대기 안정도 수업 슬라이드', unit: '대기와 해양', subjects: ['지구시스템과학'],
+        desc: '수업 시간에 사용한 발표 자료입니다.', url: '', fileType: 'PPT' },
+      { id: 'q1', section: 'quiz', icon: '🧭', title: '판 구조론 기본 문제', unit: '고체 지구', subjects: ['지구과학'],
+        desc: '판 경계의 종류와 특징을 확인하는 기본 문제입니다.',
+        questions: [
+          { type: 'mc', text: '해령이 발달하는 판 경계의 종류는?', choices: ['발산형 경계', '수렴형 경계', '보존형 경계', '열점'], answer: 0,
+            explain: '해령은 두 판이 서로 멀어지는 발산형 경계에서 맨틀 물질이 올라와 만들어집니다.' },
+          { type: 'mc', text: '해양판이 섭입하는 수렴형 경계에서 화산은 주로 어디에 분포하는가?', choices: ['해구 바로 위', '섭입하는 판 쪽', '섭입당하는(위에 놓인) 판 쪽', '분포하지 않는다'], answer: 2,
+            explain: '섭입하는 판이 일정 깊이에 도달해 마그마가 생성되므로, 화산은 섭입당하는(위에 놓인) 판 쪽에 분포합니다.' },
+          { type: 'mc', text: '산안드레아스 단층은 어떤 경계의 예인가?', choices: ['발산형', '수렴형', '보존형', '해령'], answer: 2,
+            explain: '두 판이 서로 어긋나게 미끄러지는 보존형(변환) 경계의 대표적인 예입니다.' },
+          { type: 'short', text: '대서양 중앙 해령처럼 판이 생성되는 곳에서 해양 지각의 나이는 해령에서 멀어질수록 어떻게 되는가? (한 단어)', answer: '많아진다',
+            accept: ['많아진다', '증가', '늘어난다', '많아짐', '증가한다'],
+            explain: '해령에서 새로 생성된 지각이 양쪽으로 이동하므로 해령에서 멀어질수록 나이가 많아집니다.' },
+        ] },
+    ],
+    results: [],
+  };
+
+  const load = () => {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { /* 손상된 데이터는 예시로 되돌림 */ }
+    return structuredClone(SAMPLE);
+  };
+  let db = load();
+  const save = () => localStorage.setItem(KEY, JSON.stringify(db));
+  const uid = () => Math.random().toString(36).slice(2, 9);
+
+  return {
+    mode: 'preview',
+    async getConfig() { return structuredClone(db.config); },
+    async saveConfig(cfg) { db.config = { ...db.config, ...cfg }; save(); },
+    async getItems() { return structuredClone(db.items); },
+    async getItem(id) { return structuredClone(db.items.find(i => i.id === id) || null); },
+    async saveItem(item) {
+      if (!item.id) { item.id = uid(); db.items.push(item); }
+      else {
+        const i = db.items.findIndex(x => x.id === item.id);
+        if (i >= 0) db.items[i] = item; else db.items.push(item);
+      }
+      save(); return item;
+    },
+    async deleteItem(id) { db.items = db.items.filter(i => i.id !== id); save(); },
+    async moveItem(id, dir) {
+      const it = db.items.find(i => i.id === id);
+      const same = db.items.filter(i => i.section === it.section);
+      const pos = same.indexOf(it), swap = same[pos + dir];
+      if (!swap) return;
+      const a = db.items.indexOf(it), b = db.items.indexOf(swap);
+      [db.items[a], db.items[b]] = [db.items[b], db.items[a]];
+      save();
+    },
+    async submitResult(r) { db.results.push({ ...r, time: new Date().toISOString() }); save(); },
+    async getResults() { return structuredClone(db.results); },
+    async clearResults() { db.results = []; save(); },
+    async checkAdmin(pw) { return pw === db.config.adminPassword; },
+    async resetAll() { db = structuredClone(SAMPLE); save(); },
+  };
+})();

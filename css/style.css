@@ -155,7 +155,7 @@ select.select {
   display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin-bottom: 8px;
   border: 1px solid var(--line); border-radius: 12px; cursor: pointer; min-height: 48px;
 }
-.choice:has(input:checked) { border-color: var(--quiz); background: var(--quiz-soft); }
+.q-page .choice:has(input:checked) { border-color: var(--quiz); background: var(--quiz-soft); }
 .choice input { width: 18px; height: 18px; accent-color: var(--quiz); }
 .choice.correct { border-color: var(--quiz); background: var(--quiz-soft); }
 .choice.wrong { border-color: var(--danger); background: #fdecef; }
@@ -163,6 +163,198 @@ select.select {
 .explain b.ok { color: var(--quiz); } .explain b.no { color: var(--danger); }
 .score-box { text-align: center; padding: 28px; }
 .score-box .big { font-size: 48px; font-weight: 800; color: var(--quiz); line-height: 1.1; }
+
+/* 문제방: 한 문제씩 넘기기 */
+.quiz-head { display: flex; gap: 14px; align-items: center; }
+.quiz-head h2 { margin: 0; font-size: 22px; line-height: 1.3; }
+.quiz-head .sub, .notice .sub { color: var(--ink-3); font-size: 14px; }
+.quiz-desc { color: var(--ink-2); margin: -4px 4px 16px; }
+.btn.wide { width: 100%; padding: 14px; font-size: 17px; }
+.notice { background: #fff8e6; border: 1px solid #f3dc9a; border-radius: 14px; padding: 16px; }
+.notice .sub { display: block; margin-top: 2px; }
+.notice-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.notice-actions .btn { flex: 1 1 140px; }
+.who { color: var(--ink-2); font-weight: 600; font-size: 15px; }
+.progress { height: 8px; background: #d3dbe8; border-radius: 99px; overflow: hidden; margin-bottom: 12px; }
+.progress div { height: 100%; background: var(--quiz); border-radius: 99px; transition: width .25s; }
+.qnav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.qnav button {
+  width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
+  font-weight: 700; font-size: 14px; color: var(--ink-3); cursor: pointer;
+}
+.qnav button.done { background: var(--quiz-soft); color: var(--quiz); border-color: #b9e3cf; }
+.qnav button.cur { border: 2px solid var(--ink); color: var(--ink); }
+.q-page { min-height: 300px; }
+.q-count { font-size: 13px; font-weight: 700; color: var(--ink-3); margin-bottom: 8px; }
+.q-text { white-space: pre-line; }
+.q-img { display: block; max-width: 100%; max-height: 420px; margin: 4px auto 14px; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
+.bogi { position: relative; border: 1.5px solid var(--ink-2); border-radius: 8px; padding: 18px 16px 12px; margin: 10px 0 16px; white-space: pre-line; font-size: 15.5px; }
+.bogi-label { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); background: var(--surface); padding: 0 10px; font-weight: 700; font-size: 14px; }
+.bogi-label::before { content: '<'; } .bogi-label::after { content: '>'; }
+.choice-no { font-weight: 700; color: var(--ink-2); flex: 0 0 auto; font-size: 19px; line-height: 1; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; }
+.choice-body { display: flex; flex-direction: column; gap: 6px; }
+.choice-img { max-width: 100%; max-height: 200px; border-radius: 8px; }
+.choice input[type=radio] { flex: 0 0 auto; }
+.q-buttons { display: flex; justify-content: space-between; gap: 10px; margin-top: 4px; }
+.q-buttons .btn { min-width: 120px; padding: 12px 18px; }
+.swipe-hint { display: none; text-align: center; color: var(--ink-3); font-size: 13px; }
+@media (hover: none) { .swipe-hint { display: block; } }
+.short-ans { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); }
+.short-ans.correct { border-color: var(--quiz); background: var(--quiz-soft); }
+.short-ans.wrong { border-color: var(--danger); background: #fdecef; }
+.q.review .choice { cursor: default; }
+.q.review .choice.wrong .choice-body::after { content: '내 답'; font-size: 12px; font-weight: 700; color: var(--danger); }
+.q.review .choice.correct:has(input:checked) .choice-body::after { content: '내 답'; font-size: 12px; font-weight: 700; color: var(--quiz); }
+.explain .choice-no { font-size: 17px; vertical-align: -1px; }
+.explain-text { margin-top: 6px; white-space: pre-line; }
+
+/* 그림 크게 보기 */
+.modal-box.lightbox { background: transparent; box-shadow: none; padding: 0; max-width: 1000px; text-align: center; cursor: zoom-out; }
+.lightbox-img { max-width: 100%; max-height: 85vh; border-radius: 12px; background: #fff; }
+.lightbox-hint { color: #fff; font-size: 13px; margin-top: 8px; }
+
+/* =========================================================
+ * 편집 모드
+ * ========================================================= */
+/* 누르면 고칠 수 있는 칸: 점선 테두리 */
+.edit-on .editable {
+  cursor: text; border-radius: 8px; outline: 1.5px dashed transparent; outline-offset: 3px;
+  transition: outline-color .15s, background .15s;
+}
+.edit-on .editable:hover { outline-color: var(--primary); background: rgba(47, 95, 208, .06); }
+@media (hover: none) { .edit-on .editable { outline-color: #b8c4dc; } }
+.ph { color: #a3adc2; font-weight: 500; font-style: italic; }
+.is-editing { outline: none !important; background: none !important; }
+.inline-input {
+  width: 100%; font: inherit; color: inherit; text-align: inherit; letter-spacing: inherit; line-height: inherit;
+  border: 2px solid var(--primary); border-radius: 8px; padding: 2px 8px; background: #fff; outline: 0;
+  box-shadow: 0 0 0 4px var(--primary-soft); resize: none; overflow: hidden; display: block;
+}
+.inline-hint { font-size: 12px; font-weight: 500; color: var(--ink-3); margin-top: 6px; text-align: left; letter-spacing: 0; line-height: 1.4; }
+.edit-hint { font-size: 13px; color: var(--ink-3); font-weight: 500; }
+
+/* 아래쪽 관리자 막대 */
+body.admin-on { padding-bottom: 76px; }
+#admin-bar {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 40;
+  display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 16px;
+  background: var(--ink); color: #fff; border-radius: 16px; box-shadow: 0 10px 30px rgba(24, 35, 63, .35);
+  max-width: calc(100vw - 20px); white-space: nowrap;
+}
+.ab-mode { font-weight: 800; font-size: 14px; margin-right: 6px; }
+.ab-btn {
+  border: 0; background: rgba(255, 255, 255, .12); color: #fff; border-radius: 10px; padding: 8px 12px;
+  font-weight: 700; font-size: 14px; cursor: pointer; text-decoration: none;
+}
+.ab-btn:hover { background: rgba(255, 255, 255, .22); }
+.ab-btn.ab-main { background: #f6cf5c; color: var(--ink); }
+body.admin-on .toast { bottom: 84px; }
+
+/* 작은 선택창 */
+.popover {
+  position: absolute; z-index: 70; background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  padding: 10px; box-shadow: var(--shadow-hover); min-width: 200px;
+}
+.pop-title { font-size: 13px; font-weight: 700; color: var(--ink-3); margin: 0 4px 8px; }
+.pop-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+.pop-item:hover { background: var(--primary-soft); }
+.icon-grid { display: grid; grid-template-columns: repeat(5, 48px); gap: 6px; }
+.icon-opt { height: 48px; font-size: 24px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
+.icon-opt:hover { border-color: var(--primary); background: var(--primary-soft); }
+
+/* 아이콘 버튼 (누르면 고르기) */
+.icon-edit { border: 1.5px dashed #b8c4dc; cursor: pointer; padding: 0; }
+.icon-edit:hover { border-color: var(--primary); }
+
+/* 메뉴 탭 편집 */
+.section-tab.editing { cursor: pointer; gap: 6px; }
+.tab-icon { border: 1.5px dashed transparent; background: none; font-size: 18px; padding: 0 2px; border-radius: 6px; cursor: pointer; color: inherit; }
+.tab-icon:hover, .section-tab.active .tab-icon { border-color: rgba(255, 255, 255, .45); }
+.section-tab:not(.active) .tab-icon:hover { border-color: var(--primary); }
+.section-tab.active .editable:hover { background: rgba(255, 255, 255, .12); outline-color: rgba(255, 255, 255, .6); }
+.tab-tools { display: inline-flex; gap: 2px; margin-left: 4px; }
+.tab-tools button { border: 0; background: rgba(255, 255, 255, .15); color: #fff; border-radius: 6px; width: 26px; height: 26px; cursor: pointer; font-size: 12px; }
+.tab-tools button:disabled { opacity: .35; cursor: default; }
+.add-tab { border-style: dashed; color: var(--primary); background: transparent; }
+.edit-pill { border-style: dashed; color: var(--primary); background: transparent; }
+
+/* 카드 편집 */
+.card.editing:hover { transform: none; }
+.card.editing { padding-top: 16px; }
+.card-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; opacity: .35; transition: opacity .15s; }
+.card.editing:hover .card-tools, .card.editing:focus-within .card-tools { opacity: 1; }
+@media (hover: none) { .card-tools { opacity: 1; } }
+.card-tools button { width: 30px; height: 30px; border: 1px solid var(--line); background: #fff; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.card-tools button:hover { border-color: var(--primary); }
+.card-tools .danger:hover { border-color: var(--danger); }
+.card.editing .card-top { margin-right: 108px; }
+.card.editing .badge { margin-left: auto; }
+.mini-select, .mini-input { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; background: #fff; font-weight: 600; }
+.mini-input { flex: 1; min-width: 0; font-weight: 500; }
+.tag-select { padding: 3px 6px; font-size: 12px; }
+.tag-toggle { border: 1px dashed #c5cede; background: #fff; color: var(--ink-3); cursor: pointer; }
+.tag-toggle.on { border-style: solid; border-color: transparent; background: #f0f2f7; color: var(--ink-2); }
+.edit-link { display: flex; gap: 6px; width: 100%; }
+.card.editing .card-foot { color: inherit; }
+.add-card {
+  display: flex; align-items: center; justify-content: center; min-height: 200px; cursor: pointer;
+  border: 2px dashed #b8c4dc; background: transparent; box-shadow: none; font-weight: 700; font-size: 16px; color: var(--primary);
+}
+.add-card:hover { background: rgba(47, 95, 208, .05); border-color: var(--primary); transform: none; }
+
+/* 문제 편집 */
+.q-edit-top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.q-edit-top .q-count { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { border: 0; background: #fff; padding: 6px 12px; font-size: 13px; font-weight: 700; color: var(--ink-3); cursor: pointer; }
+.seg button.on { background: var(--ink); color: #fff; }
+.q-tools { display: flex; gap: 4px; }
+.q-tools button { width: 32px; height: 32px; border: 1px solid var(--line); background: #fff; border-radius: 8px; cursor: pointer; }
+.q-tools button:disabled { opacity: .35; cursor: default; }
+.q-tools .danger:hover { border-color: var(--danger); }
+.add-slot {
+  display: block; width: 100%; margin: 4px 0 14px; padding: 12px; border: 2px dashed #c5cede; border-radius: 12px;
+  background: transparent; color: var(--ink-3); font-weight: 700; cursor: pointer;
+}
+.add-slot:hover { border-color: var(--primary); color: var(--primary); background: rgba(47, 95, 208, .04); }
+.add-slot.small { display: inline-block; width: auto; padding: 8px 14px; margin: 0; }
+.edit-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 16px; }
+.img-wrap { position: relative; }
+.img-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; }
+.img-tools button { border: 0; background: rgba(24, 35, 63, .8); color: #fff; padding: 6px 10px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
+.x-btn { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 7px; background: #fff; cursor: pointer; font-size: 12px; color: var(--ink-3); }
+.x-btn:hover { border-color: var(--danger); color: var(--danger); }
+.bogi .editable { display: block; min-height: 1.6em; }
+.choice.edit { cursor: default; gap: 8px; }
+.choice.edit .choice-body { flex: 1; min-width: 0; }
+.choice.edit .choice-body .editable { display: block; padding: 2px 4px; }
+.choice.edit.is-answer { border-color: var(--quiz); background: var(--quiz-soft); }
+.ans-mark {
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #b8c4dc; background: #fff;
+  color: #fff; font-weight: 800; font-size: 14px; cursor: pointer; display: grid; place-items: center; padding: 0;
+}
+.ans-mark:hover { border-color: var(--quiz); }
+.is-answer .ans-mark { background: var(--quiz); border-color: var(--quiz); }
+.ans-badge { flex: 0 0 auto; font-size: 12px; font-weight: 800; color: var(--quiz); }
+.choice-tools { display: flex; gap: 4px; flex: 0 0 auto; }
+.choice-tools button { width: 30px; height: 30px; border: 1px solid var(--line); background: #fff; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.choice-tools button:disabled { opacity: .35; cursor: default; }
+.cimg-wrap { position: relative; display: inline-block; }
+.short-edit { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.short-row { display: flex; gap: 10px; align-items: baseline; }
+.short-row b { flex: 0 0 auto; font-size: 14px; color: var(--ink-2); min-width: 96px; }
+.short-row .editable { flex: 1; padding: 2px 6px; }
+.explain-edit .explain-text { display: block; margin-top: 6px; min-height: 1.6em; padding: 2px 4px; }
+.qnav-add { width: 36px; height: 36px; border-radius: 10px; border: 1.5px dashed var(--primary); background: transparent; color: var(--primary); font-weight: 800; cursor: pointer; }
+.quiz-head .icon-edit { flex: 0 0 auto; }
+@media (max-width: 640px) {
+  #admin-bar { bottom: 10px; padding: 6px; gap: 4px; }
+  .ab-mode { display: none; }
+  .ab-btn { padding: 8px 10px; font-size: 13px; }
+  .ab-btn span { display: none; }
+  .card.editing .card-top { margin-right: 0; margin-top: 30px; }
+  .choice-tools button { width: 28px; height: 28px; }
+}
 
 /* 관리자 */
 .admin-tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }

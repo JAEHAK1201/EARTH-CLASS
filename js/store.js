@@ -27,11 +27,11 @@ const Store = (() => {
         desc: '공기 덩어리를 들어 올리며 온도 변화와 상승 응결 고도를 탐구합니다.', url: '' },
       { id: 's3', section: 'sim', icon: '🪐', title: '케플러 법칙 관찰실', unit: '천체와 우주', subjects: ['행성우주과학'],
         desc: '이심률을 바꾸며 행성의 공전 속도와 면적 속도 일정 법칙을 확인합니다.', url: '' },
-      { id: 'm1', section: 'material', icon: '📄', title: '판 구조론 활동지', unit: '고체 지구', subjects: ['지구과학'],
+      { id: 'm1', section: 'material', icon: '🌋', title: '판 구조론 활동지', unit: '고체 지구', subjects: ['지구과학'],
         desc: '1차시 수업 활동지입니다.', url: '', fileType: 'PDF' },
-      { id: 'm2', section: 'material', icon: '📊', title: '대기 안정도 수업 슬라이드', unit: '대기와 해양', subjects: ['지구시스템과학'],
+      { id: 'm2', section: 'material', icon: '☁️', title: '대기 안정도 수업 슬라이드', unit: '대기와 해양', subjects: ['지구시스템과학'],
         desc: '수업 시간에 사용한 발표 자료입니다.', url: '', fileType: 'PPT' },
-      { id: 'q1', section: 'quiz', icon: '🧭', title: '판 구조론 기본 문제', unit: '고체 지구', subjects: ['지구과학'],
+      { id: 'q1', section: 'quiz', icon: '🌍', title: '판 구조론 기본 문제', unit: '고체 지구', subjects: ['지구과학'],
         desc: '판 경계의 종류와 특징을 확인하는 기본 문제입니다.',
         questions: [
           { type: 'mc', text: '해령이 발달하는 판 경계의 종류는?', choices: ['발산형 경계', '수렴형 경계', '보존형 경계', '열점'], answer: 0,
@@ -40,6 +40,10 @@ const Store = (() => {
             explain: '섭입하는 판이 일정 깊이에 도달해 마그마가 생성되므로, 화산은 섭입당하는(위에 놓인) 판 쪽에 분포합니다.' },
           { type: 'mc', text: '산안드레아스 단층은 어떤 경계의 예인가?', choices: ['발산형', '수렴형', '보존형', '해령'], answer: 2,
             explain: '두 판이 서로 어긋나게 미끄러지는 보존형(변환) 경계의 대표적인 예입니다.' },
+          { type: 'mc', text: '판 경계에 대한 설명으로 옳은 것만을 <보기>에서 있는 대로 고른 것은?',
+            bogi: 'ㄱ. 해령에서는 천발 지진이 주로 발생한다.\nㄴ. 해구에서는 새로운 해양 지각이 생성된다.\nㄷ. 변환 단층에서는 화산 활동이 활발하다.',
+            choices: ['ㄱ', 'ㄴ', 'ㄱ, ㄷ', 'ㄴ, ㄷ', 'ㄱ, ㄴ, ㄷ'], answer: 0,
+            explain: 'ㄱ. 해령(발산형 경계)에서는 천발 지진이 발생한다. (옳음)\nㄴ. 새로운 해양 지각은 해령에서 생성된다. (틀림)\nㄷ. 변환 단층(보존형 경계)에서는 화산 활동이 거의 없다. (틀림)' },
           { type: 'short', text: '대서양 중앙 해령처럼 판이 생성되는 곳에서 해양 지각의 나이는 해령에서 멀어질수록 어떻게 되는가? (한 단어)', answer: '많아진다',
             accept: ['많아진다', '증가', '늘어난다', '많아짐', '증가한다'],
             explain: '해령에서 새로 생성된 지각이 양쪽으로 이동하므로 해령에서 멀어질수록 나이가 많아집니다.' },
@@ -56,7 +60,11 @@ const Store = (() => {
     return structuredClone(SAMPLE);
   };
   let db = load();
-  const save = () => localStorage.setItem(KEY, JSON.stringify(db));
+  // 저장 공간이 꽉 차면 메모리의 데이터를 저장된 상태로 되돌리고 오류를 알립니다.
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(db)); }
+    catch (e) { db = load(); throw new Error('STORAGE_FULL'); }
+  };
   const uid = () => Math.random().toString(36).slice(2, 9);
 
   return {

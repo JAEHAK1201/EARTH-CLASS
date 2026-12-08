@@ -1,23 +1,37 @@
-/* 지구과학 수업실: 화면 그리기와 동작 */
+/* 재학쌤의 독한 지구과학 공부방: 화면 그리기와 동작
+ *
+ * 관리자로 로그인하면 "편집 모드"가 켜집니다.
+ * 편집 모드에서는 학생이 보는 화면 그대로, 글자를 누르면 그 자리에서 고칠 수 있습니다.
+ */
 (() => {
   const $ = (s, el = document) => el.querySelector(s);
   const app = $('#app');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KIND_LABEL = { link: '시뮬레이션', file: '자료', quiz: '문제' };
+  const KIND_NAME = { link: '시뮬레이션형 (링크 카드)', file: '자료형 (파일 카드)', quiz: '문제형 (문제 풀이)' };
+  const ICONS = ['🌋', '🪨', '🦴', '🌊', '☁️', '🌡️', '🌍', '🌙', '🪐', '🔭']; // 고를 수 있는 아이콘 10종
+  const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
 
   // 제목에서 *별표*로 감싼 부분은 형광펜으로 강조합니다.
   const plainTitle = (t) => String(t ?? '').replace(/\*/g, '');
   const titleHTML = (t) => esc(t).replace(/\*([^*]+)\*/g, '<mark class="hl">$1</mark>');
+  const ph = (v, p) => (v ? esc(v) : `<span class="ph">${esc(p)}</span>`); // 비어 있으면 회색 안내 글씨
 
   let config, items;
   const filter = { q: '', unit: '전체', subject: '전체' };
+  let currentDraw = null;   // 지금 화면을 다시 그리는 함수
+  let pendingEdit = null;   // 다시 그린 뒤 곧바로 편집을 시작할 칸 (선택자)
+
+  const isAdmin = () => sessionStorage.getItem('esr-admin') === '1';
+  const editing = () => isAdmin() && sessionStorage.getItem('esr-view') !== 'student';
 
   /* ---------- 공통 도구 ---------- */
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $('#toast');
     t.textContent = msg; t.hidden = false;
-    clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2200);
+    clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms || 1800 + msg.length * 60);
   }
+  const savedFlash = () => toast('저장했어요 ✓', 1100);
   function openModal(html) {
     const m = $('#modal');
     m.innerHTML = `<div class="modal-box">${html}</div>`;
@@ -28,46 +42,222 @@
   function closeModal() { const m = $('#modal'); m.hidden = true; m.innerHTML = ''; }
   const sectionById = (id) => config.sections.find(s => s.id === id);
 
+  /* 작은 선택창 (아이콘 고르기, 메뉴 종류 고르기) */
+  function popover(anchor, html, onClick) {
+    closePopover();
+    const p = document.createElement('div');
+    p.className = 'popover'; p.innerHTML = html;
+    document.body.appendChild(p);
+    const r = anchor.getBoundingClientRect();
+    const left = Math.min(r.left + scrollX, scrollX + innerWidth - p.offsetWidth - 8);
+    p.style.left = Math.max(8, left) + 'px';
+    p.style.top = (r.bottom + scrollY + 6) + 'px';
+    p.onclick = (e) => onClick(e);
+    const outside = (e) => { if (!p.contains(e.target)) closePopover(); };
+    setTimeout(() => document.addEventListener('pointerdown', outside, true));
+    closePopover.cur = { p, outside };
+  }
+  function closePopover() {
+    const c = closePopover.cur; if (!c) return;
+    c.p.remove(); document.removeEventListener('pointerdown', c.outside, true); closePopover.cur = null;
+  }
+  function pickIcon(anchor, onPick) {
+    popover(anchor, `<div class="pop-title">아이콘 고르기</div><div class="icon-grid">${ICONS.map(i =>
+      `<button type="button" class="icon-opt" data-icon="${i}">${i}</button>`).join('')}</div>`, (e) => {
+      const b = e.target.closest('[data-icon]'); if (!b) return;
+      closePopover(); onPick(b.dataset.icon);
+    });
+  }
+
+  /* 그림: 파일을 고르고, 너무 크면 줄여서 저장합니다. */
+  function pickImage() {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*';
+      inp.onchange = () => resolve(inp.files[0] || null);
+      inp.click();
+    });
+  }
+  function resizeImage(file, max = 1000) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        resolve(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => reject(new Error('그림을 읽을 수 없어요'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  async function chooseImage(max) {
+    const file = await pickImage(); if (!file) return null;
+    try { return await resizeImage(file, max); } catch (err) { toast(err.message); return null; }
+  }
+  const safeImg = (src) => (/^data:image\/|^https?:\/\//.test(src || '') ? src : '');
+  function showImage(src) {
+    const box = openModal(`<img src="${esc(src)}" class="lightbox-img" alt="크게 보기"><div class="lightbox-hint">아무 곳이나 누르면 닫혀요</div>`);
+    box.classList.add('lightbox');
+    box.onclick = closeModal;
+  }
+
+  /* ---------- 저장 ---------- */
+  function storageError(e) {
+    toast(e && e.message === 'STORAGE_FULL'
+      ? '저장 공간이 가득 찼어요. 그림 수를 줄여 주세요. (구글 시트 연결 후에는 넉넉해져요)'
+      : '저장하지 못했어요');
+  }
+  async function persistItem(it) {
+    try { const saved = await Store.saveItem(it); items = await Store.getItems(); savedFlash(); return saved; }
+    catch (e) { items = await Store.getItems(); storageError(e); return null; }
+  }
+  async function updateItem(id, fn, redraw = true) {
+    const it = items.find(i => i.id === id); if (!it) return;
+    const copy = structuredClone(it); fn(copy);
+    await persistItem(copy);
+    if (redraw) rerender();
+  }
+  async function updateConfig(fn, redraw = true) {
+    const c = structuredClone(config); fn(c);
+    try { await Store.saveConfig(c); savedFlash(); } catch (e) { storageError(e); }
+    config = await Store.getConfig(); applyChrome();
+    if (redraw) rerender();
+  }
+  function rerender() {
+    const y = scrollY;
+    closePopover();
+    if (currentDraw) currentDraw();
+    scrollTo(0, y);
+    runPendingEdit();
+  }
+  function runPendingEdit() {
+    if (!pendingEdit) return;
+    const el = app.querySelector(pendingEdit); pendingEdit = null;
+    if (el) { el.scrollIntoView({ block: 'center' }); el.click(); }
+  }
+
+  /* ---------- 글자 바로 고치기 ----------
+   * 칸을 누르면 입력창으로 바뀌고, Enter(여러 줄은 Ctrl+Enter)나 다른 곳을 누르면 저장, Esc는 취소입니다. */
+  function inlineEdit(el, { value = '', multiline = false, placeholder = '', hint = '', display, onSave }) {
+    if (el.classList.contains('is-editing')) return;
+    el.classList.add('is-editing');
+    const show = display || ((v) => ph(v, placeholder));
+    const inp = document.createElement(multiline ? 'textarea' : 'input');
+    inp.className = 'inline-input'; inp.value = value; inp.placeholder = placeholder;
+    if (multiline) inp.rows = 1;
+    el.replaceChildren(inp);
+    if (hint || multiline) {
+      const h = document.createElement('div');
+      h.className = 'inline-hint';
+      h.textContent = (hint ? hint + ' · ' : '') + (multiline ? '줄바꿈은 Enter, 저장은 Ctrl+Enter 또는 바깥 누르기' : 'Enter로 저장, Esc로 취소');
+      el.appendChild(h);
+    }
+    const fit = () => { if (multiline) { inp.style.height = 'auto'; inp.style.height = inp.scrollHeight + 2 + 'px'; } };
+    fit(); inp.addEventListener('input', fit);
+    inp.focus();
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+    let done = false;
+    const finish = (save) => {
+      if (done) return; done = true;
+      const v = multiline ? inp.value.replace(/\s+$/, '') : inp.value.trim();
+      el.classList.remove('is-editing');
+      el.innerHTML = show(save ? v : value);
+      if (save && v !== value) onSave(v);
+    };
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      if (e.key === 'Enter' && !e.isComposing && (!multiline || e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); }
+    });
+    inp.addEventListener('blur', () => finish(true));
+    inp.addEventListener('click', (e) => e.stopPropagation());
+  }
+
+  /* ---------- 공통 틀 (위쪽 바, 관리자 막대) ---------- */
   async function refresh() {
     [config, items] = await Promise.all([Store.getConfig(), Store.getItems()]);
+    applyChrome();
+  }
+  function applyChrome() {
     document.title = plainTitle(config.title);
     $('#brand-name').textContent = plainTitle(config.title);
     $('#topnav').innerHTML = config.sections.map(s => `<a href="#/s/${s.id}" data-sec="${s.id}">${esc(s.name)}</a>`).join('');
     $('#mode-note').textContent = Store.mode === 'preview' ? '미리보기 모드: 데이터가 이 브라우저에만 저장됩니다' : '';
+    document.body.classList.toggle('edit-on', editing());
+    document.body.classList.toggle('admin-on', isAdmin());
+    let bar = $('#admin-bar');
+    if (!isAdmin()) { bar?.remove(); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'admin-bar'; document.body.appendChild(bar); }
+    const ed = editing();
+    bar.innerHTML = `
+      <span class="ab-mode">${ed ? '✏️ 편집 모드' : '👀 학생 화면'}</span>
+      <button type="button" class="ab-btn ab-main" id="ab-toggle">${ed ? '👀 학생처럼 보기' : '✏️ 다시 편집하기'}</button>
+      <a class="ab-btn" href="#/admin/results">📊<span> 결과</span></a>
+      <a class="ab-btn" href="#/admin/settings">⚙️<span> 설정</span></a>
+      <button type="button" class="ab-btn" id="ab-logout">로그아웃</button>`;
+    $('#ab-toggle').onclick = () => {
+      sessionStorage.setItem('esr-view', ed ? 'student' : 'edit');
+      if (ed) QS = null; // 학생 화면은 학번·이름 쓰는 첫 쪽부터
+      applyChrome();
+      if (location.hash.startsWith('#/admin')) location.hash = '#/'; else rerender();
+      toast(ed ? '학생과 똑같은 화면이에요. 풀어 봐도 결과는 저장되지 않아요.' : '글자를 누르면 바로 고칠 수 있어요');
+    };
+    $('#ab-logout').onclick = () => {
+      sessionStorage.removeItem('esr-admin'); sessionStorage.removeItem('esr-view');
+      QS = null;
+      applyChrome();
+      if (location.hash.startsWith('#/admin')) location.hash = '#/'; else rerender();
+    };
   }
 
   /* ---------- 라우터 ---------- */
-  async function route() {
+  function route() {
     const parts = location.hash.replace(/^#\/?/, '').split('/');
-    closeModal();
+    closeModal(); closePopover();
+    window.onkeydown = null;
     document.querySelectorAll('#topnav a').forEach(a => a.classList.toggle('active', parts[0] === 's' && a.dataset.sec === parts[1]));
+    if (parts[0] === 'quiz') currentDraw = () => drawQuiz(parts[1]);
+    else if (parts[0] === 'admin') currentDraw = () => drawAdmin(parts[1] || 'results');
+    else currentDraw = () => drawHome(parts[0] === 's' ? parts[1] : null);
+    currentDraw();
     window.scrollTo(0, 0);
-    if (parts[0] === 'quiz') return renderQuiz(parts[1]);
-    if (parts[0] === 'admin') return renderAdmin(parts[1] || 'content');
-    return renderHome(parts[0] === 's' ? parts[1] : null);
+    runPendingEdit();
   }
 
   /* =====================================================
-   * 첫 화면: 메뉴 탭 + 검색·필터 + 카드
+   * 첫 화면: 제목 + 메뉴 탭 + 검색·필터 + 카드
    * ===================================================== */
-  function renderHome(secId) {
+  function drawHome(secId) {
+    const ed = editing();
     const sec = sectionById(secId) || config.sections[0];
-    if (!sec) { app.innerHTML = `<div class="empty" style="margin-top:40px">관리자 화면에서 메뉴를 먼저 만들어 주세요.</div>`; return; }
-    const count = (id) => items.filter(i => i.section === id).length;
     if (!config.units.includes(filter.unit)) filter.unit = '전체';
     if (!config.subjects.includes(filter.subject)) filter.subject = '전체';
+    const count = (id) => items.filter(i => i.section === id).length;
+
+    const tabs = config.sections.map((s, n) => {
+      const active = sec && s.id === sec.id;
+      if (!ed) return `<button class="section-tab ${active ? 'active' : ''}" data-sec="${s.id}" role="tab"><span>${esc(s.icon)}</span>${esc(s.name)}<span class="count">${count(s.id)}</span></button>`;
+      return `<div class="section-tab editing ${active ? 'active' : ''}" data-sec="${s.id}" data-n="${n}" data-st="">
+          <button type="button" class="tab-icon" data-st="icon" title="아이콘 바꾸기">${esc(s.icon)}</button>
+          <span class="${active ? 'editable' : ''}" data-st="${active ? 'name' : ''}">${esc(s.name)}</span><span class="count">${count(s.id)}</span>
+          ${active ? `<span class="tab-tools">
+            <button type="button" data-st="left" ${n === 0 ? 'disabled' : ''} title="왼쪽으로">◀</button>
+            <button type="button" data-st="right" ${n === config.sections.length - 1 ? 'disabled' : ''} title="오른쪽으로">▶</button>
+            <button type="button" data-st="del" title="메뉴 지우기">✕</button></span>` : ''}
+        </div>`;
+    }).join('') + (ed ? '<button type="button" class="section-tab add-tab" data-st="add">＋ 메뉴</button>' : '');
 
     app.innerHTML = `
       <section class="hero">
-        <h1>${titleHTML(config.title)}</h1>
-        <p>${esc(config.subtitle)}</p>
+        <h1 class="${ed ? 'editable' : ''}" data-h="title">${titleHTML(config.title)}</h1>
+        <p class="${ed ? 'editable' : ''}" data-h="subtitle">${ed ? ph(config.subtitle, '소개 문구 입력') : esc(config.subtitle)}</p>
       </section>
-      <div class="section-tabs" role="tablist">
-        ${config.sections.map(s => `
-          <button class="section-tab ${s.id === sec.id ? 'active' : ''}" data-sec="${s.id}" role="tab">
-            <span>${esc(s.icon)}</span>${esc(s.name)}<span class="count">${count(s.id)}</span>
-          </button>`).join('')}
-      </div>
+      <div class="section-tabs" role="tablist">${tabs}</div>
+      ${!sec ? '<div class="empty">아직 메뉴가 없어요. ‘＋ 메뉴’를 눌러 만들어 보세요.</div>' : `
       <div class="toolbar">
         <label class="search"><span>🔍</span>
           <input type="search" id="q" placeholder="제목, 설명으로 검색" value="${esc(filter.q)}" aria-label="검색">
@@ -78,8 +268,10 @@
       </div>
       <div class="pills" id="units" style="margin:-8px 0 20px">
         ${['전체', ...config.units].map(u => `<button class="pill ${u === filter.unit ? 'active' : ''}" data-unit="${esc(u)}">${esc(u)}</button>`).join('')}
+        ${ed ? '<button type="button" class="pill edit-pill" data-h="filters">✏️ 단원·과목 고치기</button>' : ''}
       </div>
-      <div class="grid" id="grid"></div>`;
+      <div class="grid" id="grid"></div>`}`;
+    if (!sec) return;
 
     const drawGrid = () => {
       const q = filter.q.trim().toLowerCase();
@@ -87,18 +279,20 @@
         && (filter.unit === '전체' || i.unit === filter.unit)
         && (filter.subject === '전체' || (i.subjects || []).includes(filter.subject))
         && (!q || (i.title + ' ' + i.desc).toLowerCase().includes(q)));
-      $('#grid').innerHTML = list.length ? list.map(i => cardHTML(i, sec)).join('')
+      const cards = list.map(i => (ed ? editCardHTML(i, sec) : cardHTML(i, sec))).join('');
+      const add = ed ? `<button type="button" class="card add-card" data-ct="add">＋ 새 ${esc(KIND_LABEL[sec.kind])} 카드</button>` : '';
+      $('#grid').innerHTML = (cards || add) ? cards + add
         : `<div class="empty" style="grid-column:1/-1">${items.some(i => i.section === sec.id) ? '조건에 맞는 항목이 없어요.' : '아직 올라온 항목이 없어요.'}</div>`;
     };
     drawGrid();
 
-    app.querySelectorAll('.section-tab').forEach(b => b.onclick = () => (location.hash = `#/s/${b.dataset.sec}`));
+    if (!ed) app.querySelectorAll('.section-tab').forEach(b => (b.onclick = () => (location.hash = `#/s/${b.dataset.sec}`)));
     $('#q').oninput = (e) => { filter.q = e.target.value; drawGrid(); };
     $('#subject').onchange = (e) => { filter.subject = e.target.value; drawGrid(); };
     $('#units').onclick = (e) => {
-      const b = e.target.closest('.pill'); if (!b) return;
+      const b = e.target.closest('.pill[data-unit]'); if (!b) return;
       filter.unit = b.dataset.unit;
-      $('#units').querySelectorAll('.pill').forEach(p => p.classList.toggle('active', p === b));
+      $('#units').querySelectorAll('.pill[data-unit]').forEach(p => p.classList.toggle('active', p === b));
       drawGrid();
     };
   }
@@ -124,109 +318,513 @@
       </article>`;
   }
 
+  // 편집 모드 카드: 학생 카드와 같은 모양 + 바로 고치기
+  function editCardHTML(i, sec) {
+    const badge = sec.kind === 'file' && i.fileType ? i.fileType : KIND_LABEL[sec.kind];
+    const subj = i.subjects || [];
+    let foot;
+    if (sec.kind === 'quiz') {
+      foot = `<a class="btn small primary" href="#/quiz/${i.id}">✏️ 문제 편집하기 · ${(i.questions || []).length}문항</a>`;
+    } else {
+      foot = `<div class="edit-link">
+        ${sec.kind === 'file' ? `<select class="mini-select" data-ct="fileType">${['PDF', 'HWP', 'PPT', '영상', '링크', '기타'].map(t => `<option ${t === i.fileType ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
+        <input class="mini-input" data-ct="url" value="${esc(i.url)}" placeholder="${sec.kind === 'file' ? '파일 링크 (구글 드라이브 공유 링크)' : '시뮬레이션 주소 (비우면 ‘준비 중’)'}">
+      </div>`;
+    }
+    return `
+      <article class="card editing" data-kind="${sec.kind}" data-id="${i.id}">
+        <div class="card-tools">
+          <button type="button" data-ct="left" title="앞으로 옮기기">◀</button>
+          <button type="button" data-ct="right" title="뒤로 옮기기">▶</button>
+          <button type="button" data-ct="del" class="danger" title="카드 지우기">🗑</button>
+        </div>
+        <div class="card-top"><button type="button" class="card-icon icon-edit" data-ct="icon" title="아이콘 바꾸기">${esc(i.icon || sec.icon)}</button><span class="badge">${esc(badge)}</span></div>
+        <h3 class="editable" data-ct="title">${ph(i.title, '제목 입력')}</h3>
+        <p class="editable" data-ct="desc">${ph(i.desc, '설명 입력')}</p>
+        <div class="tags">
+          <select class="mini-select tag-select" data-ct="unit"><option value="">단원 없음</option>${config.units.map(u => `<option ${u === i.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>
+          ${config.subjects.map(s => `<button type="button" class="tag tag-toggle ${subj.includes(s) ? 'on' : ''}" data-ct="subj" data-s="${esc(s)}">${esc(s)}</button>`).join('')}
+        </div>
+        <div class="card-foot">${foot}</div>
+      </article>`;
+  }
+
+  /* 첫 화면 편집 동작 */
+  async function homeEditClick(t) {
+    const secId = (location.hash.match(/^#\/s\/([^/]+)/) || [])[1];
+    const sec = sectionById(secId) || config.sections[0];
+    // 제목·소개
+    if (t.dataset.h === 'title') return inlineEdit(t, { value: config.title, placeholder: '사이트 이름', hint: '*별표*로 감싼 부분은 형광펜으로 강조돼요', display: titleHTML,
+      onSave: (v) => updateConfig(c => (c.title = v || '독한 지구과학 공부방'), false) });
+    if (t.dataset.h === 'subtitle') return inlineEdit(t, { value: config.subtitle, placeholder: '소개 문구 입력',
+      onSave: (v) => updateConfig(c => (c.subtitle = v), false) });
+    if (t.dataset.h === 'filters') return editFilters();
+
+    // 메뉴 탭
+    if (t.dataset.st !== undefined) {
+      const op = t.dataset.st;
+      if (op === 'add') {
+        return popover(t, `<div class="pop-title">어떤 메뉴를 만들까요?</div>${Object.entries(KIND_NAME).map(([k, v]) =>
+          `<button type="button" class="pop-item" data-kind="${k}">${v}</button>`).join('')}`, async (e) => {
+          const b = e.target.closest('[data-kind]'); if (!b) return;
+          closePopover();
+          const id = 'sec' + Math.random().toString(36).slice(2, 7);
+          const kind = b.dataset.kind;
+          await updateConfig(c => c.sections.push({ id, name: '새 메뉴', icon: { link: '🔭', file: '🌍', quiz: '🪨' }[kind], kind }), false);
+          pendingEdit = '.section-tab.active [data-st="name"]';
+          location.hash = `#/s/${id}`; // 화면이 바뀐 뒤 route()가 이름 고치기를 시작합니다
+        });
+      }
+      const tab = t.closest('.section-tab'); const n = Number(tab.dataset.n), s = config.sections[n];
+      if (op === 'icon') return pickIcon(t, (ic) => updateConfig(c => (c.sections[n].icon = ic)));
+      if (op === 'name') return inlineEdit(t, { value: s.name, placeholder: '메뉴 이름', onSave: (v) => updateConfig(c => (c.sections[n].name = v || '메뉴'), false) });
+      if (op === 'left' || op === 'right') {
+        const m = op === 'left' ? n - 1 : n + 1;
+        return updateConfig(c => ([c.sections[n], c.sections[m]] = [c.sections[m], c.sections[n]]));
+      }
+      if (op === 'del') {
+        const used = items.filter(i => i.section === s.id).length;
+        if (used) return toast(`이 메뉴에 카드가 ${used}개 있어요. 카드를 먼저 지워 주세요.`);
+        if (!confirm(`‘${s.name}’ 메뉴를 지울까요?`)) return;
+        await updateConfig(c => c.sections.splice(n, 1), false);
+        location.hash = '#/';
+        return;
+      }
+      if (!tab.classList.contains('active')) location.hash = `#/s/${s.id}`;
+      return;
+    }
+
+    // 카드
+    if (t.dataset.ct === 'add') {
+      filter.q = '';
+      const it = { section: sec.id, icon: '', title: '', desc: '',
+        unit: filter.unit !== '전체' ? filter.unit : '', subjects: filter.subject !== '전체' ? [filter.subject] : [],
+        ...(sec.kind === 'quiz' ? { questions: [] } : { url: '', fileType: 'PDF' }) };
+      const saved = await persistItem(it);
+      if (saved) pendingEdit = `.card[data-id="${saved.id}"] [data-ct="title"]`;
+      return rerender();
+    }
+    const card = t.closest('.card[data-id]'); if (!card) return;
+    const id = card.dataset.id, it = items.find(i => i.id === id), op = t.dataset.ct;
+    if (op === 'icon') return pickIcon(t, (ic) => updateItem(id, x => (x.icon = ic)));
+    if (op === 'title') return inlineEdit(t, { value: it.title, placeholder: '제목 입력', onSave: (v) => updateItem(id, x => (x.title = v), false) });
+    if (op === 'desc') return inlineEdit(t, { value: it.desc, placeholder: '설명 입력', multiline: true, onSave: (v) => updateItem(id, x => (x.desc = v), false) });
+    if (op === 'subj') {
+      const s = t.dataset.s; t.classList.toggle('on');
+      return updateItem(id, x => { x.subjects = x.subjects || []; x.subjects = x.subjects.includes(s) ? x.subjects.filter(y => y !== s) : [...x.subjects, s]; }, false);
+    }
+    if (op === 'left' || op === 'right') {
+      try { await Store.moveItem(id, op === 'left' ? -1 : 1); } catch (e) { storageError(e); }
+      items = await Store.getItems(); return rerender();
+    }
+    if (op === 'del') {
+      if (!confirm(`‘${it.title || '제목 없음'}’ 카드를 지울까요? 되돌릴 수 없어요.`)) return;
+      try { await Store.deleteItem(id); } catch (e) { storageError(e); }
+      items = await Store.getItems(); toast('지웠어요'); return rerender();
+    }
+  }
+  function homeEditChange(t) {
+    const card = t.closest('.card[data-id]'); if (!card) return;
+    const id = card.dataset.id, op = t.dataset.ct;
+    if (op === 'unit') return updateItem(id, x => (x.unit = t.value));
+    if (op === 'fileType') return updateItem(id, x => (x.fileType = t.value));
+    if (op === 'url') return updateItem(id, x => (x.url = t.value.trim()), false);
+  }
+  function editFilters() {
+    const box = openModal(`
+      <h3>단원·과목 고치기</h3>
+      <p class="edit-hint" style="margin-top:-8px">한 줄에 하나씩 적어요. 카드에 붙는 태그와 위쪽 필터 버튼이 이 목록으로 만들어져요.</p>
+      <div class="row">
+        <div class="field"><label>단원</label><textarea class="input" id="f-units" rows="6">${esc(config.units.join('\n'))}</textarea></div>
+        <div class="field"><label>과목</label><textarea class="input" id="f-subjects" rows="6">${esc(config.subjects.join('\n'))}</textarea></div>
+      </div>
+      <div class="modal-actions"><button class="btn" id="f-cancel">취소</button><button class="btn primary" id="f-save">저장</button></div>`);
+    const lines = (v) => v.split('\n').map(s => s.trim()).filter(Boolean);
+    $('#f-cancel', box).onclick = closeModal;
+    $('#f-save', box).onclick = async () => {
+      const units = lines($('#f-units', box).value), subjects = lines($('#f-subjects', box).value);
+      closeModal();
+      await updateConfig(c => { c.units = units; c.subjects = subjects; });
+    };
+  }
+
   /* =====================================================
-   * 문제 풀기
+   * 문제방
    * ===================================================== */
   const normalize = (s) => String(s ?? '').replace(/\s+/g, '').toLowerCase();
   const isCorrect = (q, a) => q.type === 'mc'
     ? Number(a) === Number(q.answer)
     : [q.answer, ...(q.accept || [])].some(x => normalize(x) && normalize(x) === normalize(a));
+  const blankQ = () => ({ type: 'mc', text: '', choices: ['', '', '', '', ''], answer: 0, explain: '' });
 
-  async function renderQuiz(id) {
+  // 문제를 푸는 중인 상태. 편집하다가 다시 그려도 보던 페이지가 유지됩니다.
+  let QS = null; // { id, page(0=첫 쪽, 1~=문제, 'result'), sid, name, answers[], result }
+
+  // 학생에게 보이는 문제 한 개. review=true면 채점 결과(정답·오답 색)를 함께 보여줍니다.
+  function questionHTML(q, n, ans, review) {
+    const img = safeImg(q.image) ? `<img class="q-img zoomable" src="${esc(q.image)}" alt="${n + 1}번 문제 그림">` : '';
+    const bogi = q.bogi ? `<div class="bogi"><span class="bogi-label">보기</span>${esc(q.bogi)}</div>` : '';
+    let body;
+    if (q.type === 'mc') {
+      body = `<div class="choices">${q.choices.map((c, k) => {
+        let cls = '';
+        if (review) { if (k === Number(q.answer)) cls = 'correct'; else if (String(k) === String(ans)) cls = 'wrong'; }
+        const cimg = safeImg(q.choiceImages?.[k]) ? `<img class="choice-img" src="${esc(q.choiceImages[k])}" alt="">` : '';
+        return `<label class="choice ${cls}">
+          <input type="radio" name="q${n}" value="${k}" ${String(k) === String(ans) ? 'checked' : ''} ${review ? 'disabled' : ''}>
+          <span class="choice-no">${CIRCLED[k] || k + 1}</span>
+          <span class="choice-body">${c ? `<span>${esc(c)}</span>` : ''}${cimg}</span></label>`;
+      }).join('')}</div>`;
+    } else if (review) {
+      body = `<div class="short-ans ${isCorrect(q, ans) ? 'correct' : 'wrong'}">내 답: <b>${ans ? esc(ans) : '(빈칸)'}</b></div>`;
+    } else {
+      body = `<input class="input short-input" name="q${n}" value="${esc(ans)}" placeholder="답을 입력하세요" autocomplete="off">`;
+    }
+    return `<div class="q-title"><span class="q-num">${n + 1}</span><span class="q-text">${esc(q.text)}</span></div>${img}${bogi}${body}`;
+  }
+
+  // 편집 모드의 문제 한 개: 학생 화면과 같은 모양 + 바로 고치기
+  function editQuestionHTML(q, n, total) {
+    const img = safeImg(q.image)
+      ? `<div class="img-wrap"><img class="q-img" src="${esc(q.image)}" alt=""><div class="img-tools"><button type="button" data-qe="img">🖼 바꾸기</button><button type="button" data-qe="delimg" class="danger">빼기</button></div></div>`
+      : '<button type="button" class="add-slot" data-qe="img">🖼 문제 그림 넣기</button>';
+    const bogi = q.bogi
+      ? `<div class="bogi"><span class="bogi-label">보기</span><div class="editable" data-qe="bogi">${esc(q.bogi)}</div><button type="button" class="x-btn" data-qe="delbogi" title="보기 상자 빼기">✕</button></div>`
+      : '<button type="button" class="add-slot" data-qe="addbogi">＋ &lt;보기&gt; 상자 넣기 (ㄱ·ㄴ·ㄷ)</button>';
+    let body;
+    if (q.type === 'mc') {
+      body = `<div class="choices">${q.choices.map((c, k) => {
+        const isAns = Number(q.answer) === k;
+        const cimg = safeImg(q.choiceImages?.[k])
+          ? `<span class="cimg-wrap"><img class="choice-img" src="${esc(q.choiceImages[k])}" alt=""><button type="button" class="x-btn" data-qe="delcimg" data-k="${k}" title="그림 빼기">✕</button></span>` : '';
+        return `<div class="choice edit ${isAns ? 'is-answer' : ''}">
+          <button type="button" class="ans-mark" data-qe="setans" data-k="${k}" title="정답으로 정하기">${isAns ? '✓' : ''}</button>
+          <span class="choice-no">${CIRCLED[k] || k + 1}</span>
+          <span class="choice-body"><span class="editable" data-qe="choice" data-k="${k}">${ph(c, '선택지 입력')}</span>${cimg}</span>
+          ${isAns ? '<span class="ans-badge">정답</span>' : ''}
+          <span class="choice-tools">
+            <button type="button" data-qe="cimg" data-k="${k}" title="선택지에 그림 넣기">🖼</button>
+            <button type="button" data-qe="delc" data-k="${k}" title="선택지 지우기" ${q.choices.length <= 2 ? 'disabled' : ''}>✕</button>
+          </span></div>`;
+      }).join('')}</div>
+      <div class="edit-row"><button type="button" class="add-slot small" data-qe="addc">＋ 선택지 추가</button>
+        <span class="edit-hint">왼쪽 동그라미를 누르면 정답으로 정해져요</span></div>`;
+    } else {
+      body = `<div class="short-edit">
+        <input class="input short-input" disabled placeholder="학생은 여기에 답을 적어요">
+        <div class="short-row"><b>정답</b><span class="editable" data-qe="answer">${ph(q.answer, '정답 입력')}</span></div>
+        <div class="short-row"><b>함께 인정할 답</b><span class="editable" data-qe="accept">${ph((q.accept || []).join(', '), '쉼표로 구분 (없으면 비워 두기)')}</span></div>
+        <div class="edit-hint">띄어쓰기와 대·소문자는 무시하고 채점해요</div></div>`;
+    }
+    return `
+      <div class="q-edit-top">
+        <span class="q-count">${n + 1} / ${total}</span>
+        <div class="seg"><button type="button" data-qe="type" data-v="mc" class="${q.type === 'mc' ? 'on' : ''}">객관식</button><button type="button" data-qe="type" data-v="short" class="${q.type === 'short' ? 'on' : ''}">단답형</button></div>
+        <span style="flex:1"></span>
+        <div class="q-tools">
+          <button type="button" data-qe="qleft" ${n === 0 ? 'disabled' : ''} title="앞 번호로 옮기기">◀</button>
+          <button type="button" data-qe="qright" ${n === total - 1 ? 'disabled' : ''} title="뒷 번호로 옮기기">▶</button>
+          <button type="button" data-qe="qdel" class="danger" title="이 문항 지우기">🗑</button>
+        </div>
+      </div>
+      <div class="q-title"><span class="q-num">${n + 1}</span><span class="q-text editable" data-qe="text">${ph(q.text, '문제를 입력하세요')}</span></div>
+      ${img}${bogi}${body}
+      <div class="explain explain-edit"><b>해설</b> <span class="edit-hint">제출 후 학생에게 보여요</span>
+        <div class="editable explain-text" data-qe="explain">${ph(q.explain, '해설을 입력하세요')}</div></div>`;
+  }
+
+  function drawQuiz(id) {
     const quiz = items.find(i => i.id === id);
     if (!quiz) { app.innerHTML = `<div class="empty" style="margin-top:40px">문제집을 찾을 수 없어요. <a href="#/">처음으로</a></div>`; return; }
     const sec = sectionById(quiz.section);
-    const me = JSON.parse(localStorage.getItem('esr-student') || '{}');
     const qs = quiz.questions || [];
+    const ed = editing();
+    const DKEY = 'esr-draft-' + quiz.id;                     // 임시저장 위치 (이 기기 브라우저)
+    if (!QS || QS.id !== id) {
+      const me = JSON.parse(localStorage.getItem('esr-student') || '{}');
+      QS = { id, page: 0, sid: me.sid || '', name: me.name || '', answers: [] };
+    }
+    while (QS.answers.length < qs.length) QS.answers.push('');   // 편집으로 문항 수가 바뀐 경우 맞추기
+    QS.answers.length = qs.length;
+    if (typeof QS.page === 'number' && QS.page > qs.length) QS.page = qs.length;
+    if (ed && QS.page === 'result') QS.page = 1;
 
-    app.innerHTML = `
-      <div class="narrow">
-        <div class="page-head">
-          <a class="back" href="#/s/${quiz.section}">← ${esc(sec?.name || '목록')}</a>
-        </div>
-        <div class="panel">
-          <div style="display:flex;gap:14px;align-items:center;margin-bottom:6px">
-            <div class="card-icon" style="background:var(--quiz-soft)">${esc(quiz.icon || '✏️')}</div>
-            <div><h2 style="margin:0;font-size:24px">${esc(quiz.title)}</h2>
-            <div style="color:var(--ink-3);font-size:14px">${esc(quiz.unit || '')} · ${qs.length}문항</div></div>
-          </div>
-          <p style="color:var(--ink-2);margin:8px 0 0">${esc(quiz.desc)}</p>
-        </div>
-        <div id="score"></div>
-        <form class="panel" id="quiz-form" novalidate>
-          <div class="row">
-            <div class="field"><label for="sid">학번</label><input class="input" id="sid" inputmode="numeric" placeholder="예: 10203" value="${esc(me.sid)}" required></div>
-            <div class="field"><label for="sname">이름</label><input class="input" id="sname" placeholder="이름" value="${esc(me.name)}" required></div>
-          </div>
-          ${qs.map((q, n) => `
-            <div class="q" data-n="${n}">
-              <div class="q-title"><span class="q-num">${n + 1}</span><span>${esc(q.text)}</span></div>
-              ${q.type === 'mc'
-                ? q.choices.map((c, k) => `<label class="choice" data-k="${k}"><input type="radio" name="q${n}" value="${k}"><span>${esc(c)}</span></label>`).join('')
-                : `<input class="input" name="q${n}" placeholder="답을 입력하세요" autocomplete="off">`}
-              <div class="explain-slot"></div>
-            </div>`).join('')}
-          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
-            <button class="btn primary" type="submit" id="submit-btn">제출하고 채점하기</button>
-          </div>
-        </form>
-      </div>`;
-
-    $('#quiz-form').onsubmit = async (e) => {
-      e.preventDefault();
-      const form = e.target;
-      const sid = $('#sid').value.trim(), name = $('#sname').value.trim();
-      if (!sid || !name) { toast('학번과 이름을 입력해 주세요'); (sid ? $('#sname') : $('#sid')).focus(); return; }
-      const answers = qs.map((q, n) => q.type === 'mc' ? (form.querySelector(`input[name=q${n}]:checked`)?.value ?? '') : form.elements[`q${n}`].value.trim());
-      const blanks = answers.filter(a => a === '').length;
-      if (blanks && !confirm(`아직 풀지 않은 문제가 ${blanks}개 있어요. 그래도 제출할까요?`)) return;
-      localStorage.setItem('esr-student', JSON.stringify({ sid, name }));
-
-      let score = 0;
-      qs.forEach((q, n) => {
-        const ok = answers[n] !== '' && isCorrect(q, answers[n]);
-        if (ok) score++;
-        const box = form.querySelector(`.q[data-n="${n}"]`);
-        if (q.type === 'mc') {
-          box.querySelectorAll('.choice').forEach(c => {
-            const k = Number(c.dataset.k);
-            if (k === Number(q.answer)) c.classList.add('correct');
-            else if (String(k) === answers[n]) c.classList.add('wrong');
-          });
-        }
-        box.querySelector('.explain-slot').innerHTML = `<div class="explain">${ok ? '<b class="ok">정답</b>' : '<b class="no">오답</b>'}
-          ${q.type === 'short' ? ` · 정답: <b>${esc(q.answer)}</b>` : ''}${q.explain ? `<br>${esc(q.explain)}` : ''}</div>`;
-      });
-      form.querySelectorAll('input').forEach(i => (i.disabled = true));
-      $('#submit-btn').outerHTML = `<button class="btn" type="button" id="retry">다시 풀기</button>`;
-      $('#retry').onclick = () => renderQuiz(id);
-      $('#score').innerHTML = `<div class="panel score-box"><div class="big">${score} / ${qs.length}</div>
-        <div style="margin-top:6px;color:var(--ink-2)">${esc(name)} 학생, 아래에서 해설을 확인해 보세요.</div></div>`;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-
+    const saveDraft = () => { if (ed) return; try { localStorage.setItem(DKEY, JSON.stringify({ ...QS, result: undefined, t: Date.now() })); } catch (e) { /* 저장 공간 부족 */ } };
+    const readDraft = () => {
       try {
-        await Store.submitResult({ quizId: quiz.id, quizTitle: quiz.title, sid, name, score, total: qs.length, answers });
-      } catch (err) { toast('결과 저장에 실패했어요. 선생님께 알려 주세요.'); }
+        const d = JSON.parse(localStorage.getItem(DKEY) || 'null');
+        return d && Array.isArray(d.answers) && d.answers.length === qs.length && d.answers.some(a => a !== '') ? d : null;
+      } catch (e) { return null; }
     };
+    const backLink = `<a class="back" href="#/s/${quiz.section}">← ${esc(sec?.name || '목록')}</a>`;
+    const header = ed ? `
+      <div class="panel quiz-head">
+        <button type="button" class="card-icon icon-edit" data-he="icon" title="아이콘 바꾸기" style="background:var(--quiz-soft)">${esc(quiz.icon || sec?.icon || '🪨')}</button>
+        <div style="flex:1;min-width:0"><h2 class="editable" data-he="title">${ph(quiz.title, '문제집 제목')}</h2><div class="sub">${esc(quiz.unit || '')}${quiz.unit ? ' · ' : ''}${qs.length}문항</div></div>
+      </div>` : `
+      <div class="panel quiz-head">
+        <div class="card-icon" style="background:var(--quiz-soft)">${esc(quiz.icon || sec?.icon || '✏️')}</div>
+        <div><h2>${esc(quiz.title)}</h2><div class="sub">${esc(quiz.unit || '')}${quiz.unit ? ' · ' : ''}${qs.length}문항</div></div>
+      </div>`;
+    const go = (to) => { QS.page = to; saveDraft(); window.onkeydown = null; drawQuiz(id); window.scrollTo(0, 0); };
+    const zoomWire = (root) => root.querySelectorAll('img.zoomable').forEach(im => (im.onclick = () => showImage(im.src)));
+
+    if (QS.page === 'result') return resultPage();
+    if (QS.page === 0) return ed ? editIntro() : intro();
+    return questionPage();
+
+    /* 1쪽: 학번·이름 */
+    function intro() {
+      const d = readDraft();
+      app.innerHTML = `
+        <div class="narrow">
+          <div class="page-head">${backLink}</div>
+          ${header}
+          ${quiz.desc ? `<p class="quiz-desc">${esc(quiz.desc)}</p>` : ''}
+          <div class="panel">
+            ${!qs.length ? '<div class="empty">아직 문항이 없어요.</div>' : d ? `
+              <div class="notice">
+                <div>📌 <b>${esc(d.name)}</b>${d.sid ? ` (${esc(d.sid)})` : ''} 학생이 풀던 기록이 있어요.
+                  <span class="sub">${d.answers.filter(a => a !== '').length} / ${qs.length}문항 풀었어요</span></div>
+                <div class="notice-actions">
+                  <button class="btn primary" id="resume">이어서 풀기</button>
+                  <button class="btn" id="fresh">처음부터 풀기</button>
+                </div>
+              </div>` : `
+              <div class="row">
+                <div class="field"><label for="sid">학번</label><input class="input" id="sid" inputmode="numeric" placeholder="예: 10203" value="${esc(QS.sid)}"></div>
+                <div class="field"><label for="sname">이름</label><input class="input" id="sname" placeholder="이름" value="${esc(QS.name)}"></div>
+              </div>
+              <button class="btn primary wide" id="start">시작하기 →</button>`}
+          </div>
+        </div>`;
+      if (!qs.length) return;
+      if (d) {
+        $('#resume').onclick = () => { Object.assign(QS, { sid: d.sid, name: d.name, answers: d.answers }); go(Math.min(Math.max(1, Number(d.page) || 1), qs.length)); };
+        $('#fresh').onclick = () => { localStorage.removeItem(DKEY); QS.answers = qs.map(() => ''); intro(); };
+        return;
+      }
+      const start = () => {
+        const sid = $('#sid').value.trim(), name = $('#sname').value.trim();
+        if (!sid || !name) { toast('학번과 이름을 입력해 주세요'); (sid ? $('#sname') : $('#sid')).focus(); return; }
+        Object.assign(QS, { sid, name, answers: qs.map(() => '') });
+        localStorage.setItem('esr-student', JSON.stringify({ sid, name }));
+        go(1);
+      };
+      $('#start').onclick = start;
+      $('#sname').onkeydown = (e) => { if (e.key === 'Enter') start(); };
+    }
+
+    /* 편집 모드의 1쪽 */
+    function editIntro() {
+      app.innerHTML = `
+        <div class="narrow">
+          <div class="page-head">${backLink}</div>
+          ${header}
+          <p class="quiz-desc editable" data-he="desc">${ph(quiz.desc, '문제집 설명 (비워 두면 학생 화면에 안 보여요)')}</p>
+          <div class="panel">
+            <div class="row">
+              <div class="field"><label>학번</label><input class="input" disabled placeholder="예: 10203"></div>
+              <div class="field"><label>이름</label><input class="input" disabled placeholder="이름"></div>
+            </div>
+            ${qs.length ? '<button type="button" class="btn primary wide" id="edit-start">1번 문제부터 편집하기 →</button>'
+                        : '<button type="button" class="btn primary wide" data-qe="addq">＋ 첫 문항 만들기</button>'}
+            <p class="edit-hint" style="text-align:center;margin:10px 0 0">학생에게는 이 자리에 학번·이름 입력칸과 ‘시작하기’ 버튼이 보여요</p>
+          </div>
+        </div>`;
+      if (qs.length) $('#edit-start').onclick = () => go(1);
+    }
+
+    /* 2쪽~: 한 페이지에 한 문제 (학생 / 편집 모드 공통 틀) */
+    function questionPage() {
+      const n = QS.page - 1, q = qs[n], last = n === qs.length - 1;
+      app.innerHTML = `
+        <div class="narrow">
+          <div class="page-head">${backLink}<span style="flex:1"></span><span class="who">${ed ? '✏️ 편집 중' : '👤 ' + esc(QS.name)}</span></div>
+          <div class="progress" aria-hidden="true"><div style="width:${(n + 1) / qs.length * 100}%"></div></div>
+          <div class="qnav">${qs.map((_, k) => `<button type="button" class="${k === n ? 'cur' : ''} ${!ed && QS.answers[k] !== '' ? 'done' : ''}" data-go="${k + 1}" aria-label="${k + 1}번 문제로">${k + 1}</button>`).join('')}
+            ${ed ? '<button type="button" class="qnav-add" data-qe="addq" title="새 문항 추가">＋</button>' : ''}</div>
+          <div class="panel q-page ${ed ? 'editing' : ''}" id="qpanel">
+            ${ed ? editQuestionHTML(q, n, qs.length) : `<div class="q-count">${n + 1} / ${qs.length}</div>${questionHTML(q, n, QS.answers[n], false)}`}
+          </div>
+          <div class="q-buttons">
+            <button type="button" class="btn" id="prev">← ${n === 0 ? '처음 화면' : '이전'}</button>
+            ${!last ? '<button type="button" class="btn primary" id="next">다음 →</button>'
+              : ed ? '<button type="button" class="btn primary" data-qe="addq">＋ 다음 문항 추가</button>'
+              : '<button type="button" class="btn primary" id="submit">제출하기 ✓</button>'}
+          </div>
+          ${ed ? '' : '<p class="swipe-hint">옆으로 밀어서 넘길 수도 있어요</p>'}
+        </div>`;
+
+      const panel = $('#qpanel');
+      const move = (to) => { if (to < 0 || to > qs.length) return; go(to); };
+      $('#prev').onclick = () => move(QS.page - 1);
+      if (!last) $('#next').onclick = () => move(QS.page + 1);
+      else if (!ed) $('#submit').onclick = submit;
+      app.querySelector('.qnav').onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) move(Number(b.dataset.go)); };
+      if (ed) return;
+
+      const markDone = () => app.querySelector(`.qnav [data-go="${n + 1}"]`).classList.toggle('done', QS.answers[n] !== '');
+      panel.onchange = (e) => { if (e.target.type === 'radio') { QS.answers[n] = e.target.value; markDone(); saveDraft(); } };
+      panel.oninput = (e) => { if (e.target.classList.contains('short-input')) { QS.answers[n] = e.target.value; markDone(); saveDraft(); } };
+      zoomWire(panel);
+
+      // 휴대폰: 옆으로 밀어서 넘기기
+      let sx = 0, sy = 0;
+      panel.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+      panel.addEventListener('touchend', (e) => {
+        const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          if (dx < 0 && !last) move(QS.page + 1);
+          if (dx > 0 && n > 0) move(QS.page - 1);
+        }
+      });
+      // PC: 키보드 화살표로 넘기기 (답 입력 중에는 제외)
+      window.onkeydown = (e) => {
+        if (e.target.matches('input, textarea')) return;
+        if (e.key === 'ArrowRight' && !last) move(QS.page + 1);
+        if (e.key === 'ArrowLeft' && n > 0) move(QS.page - 1);
+      };
+    }
+
+    /* 제출 → 채점 → 마지막 페이지 */
+    async function submit() {
+      const blanks = QS.answers.map((a, k) => (String(a).trim() === '' ? k + 1 : 0)).filter(Boolean);
+      if (blanks.length && !confirm(`아직 풀지 않은 문제가 있어요: ${blanks.join(', ')}번\n그래도 제출할까요?`)) return;
+      const ok = qs.map((q, k) => String(QS.answers[k]).trim() !== '' && isCorrect(q, QS.answers[k]));
+      QS.result = { ok, score: ok.filter(Boolean).length };
+      localStorage.removeItem(DKEY);
+      QS.page = 'result'; drawQuiz(id); window.scrollTo(0, 0);
+      if (isAdmin()) return; // 선생님이 학생 화면으로 풀어 본 결과는 저장하지 않음
+      try {
+        await Store.submitResult({
+          quizId: quiz.id, quizTitle: quiz.title, sid: QS.sid, name: QS.name, score: QS.result.score, total: qs.length,
+          answers: qs.map((q, k) => (q.type === 'mc' && QS.answers[k] !== '' ? `${Number(QS.answers[k]) + 1}번` : String(QS.answers[k]).trim())),
+        });
+      } catch (err) { toast('결과 저장에 실패했어요. 선생님께 알려 주세요.'); }
+    }
+
+    /* 마지막 페이지: 모든 문제 + 내 답 + 정답 + 해설 */
+    function resultPage() {
+      const r = QS.result || { ok: qs.map(() => false), score: 0 };
+      app.innerHTML = `
+        <div class="narrow">
+          <div class="page-head">${backLink}</div>
+          ${header}
+          <div class="panel score-box">
+            <div class="big">${r.score} / ${qs.length}</div>
+            <div style="margin-top:6px;color:var(--ink-2)">${esc(QS.name)} 학생, 수고했어요! 아래에서 정답과 해설을 확인해 보세요.</div>
+            ${isAdmin() ? '<div class="edit-hint" style="margin-top:6px">선생님이 풀어 본 결과라 저장되지 않았어요</div>' : ''}
+            <button type="button" class="btn primary retry" style="margin-top:14px">다시 풀기</button>
+          </div>
+          <div class="panel">
+            ${qs.map((q, n) => `
+              <div class="q review">
+                ${questionHTML(q, n, QS.answers[n], true)}
+                <div class="explain">
+                  ${r.ok[n] ? '<b class="ok">⭕ 정답</b>' : '<b class="no">❌ 오답</b>'}
+                  · 정답: <b>${q.type === 'mc' ? `<span class="choice-no">${CIRCLED[q.answer] || Number(q.answer) + 1}</span>` : esc(q.answer)}</b>
+                  ${q.explain ? `<div class="explain-text">${esc(q.explain)}</div>` : ''}
+                </div>
+              </div>`).join('')}
+          </div>
+          <div class="q-buttons">
+            <a class="btn" href="#/s/${quiz.section}">목록으로</a>
+            <button type="button" class="btn primary retry">다시 풀기</button>
+          </div>
+        </div>`;
+      zoomWire(app);
+      app.querySelectorAll('.retry').forEach(b => (b.onclick = () => { QS.answers = qs.map(() => ''); QS.result = null; go(1); }));
+    }
+  }
+
+  /* 문제방 편집 동작 */
+  async function quizEditClick(t) {
+    const id = QS?.id; const quiz = items.find(i => i.id === id); if (!quiz) return;
+    const qs = quiz.questions || [];
+    const upd = (fn, redraw = true) => updateItem(id, x => { x.questions = x.questions || []; fn(x); }, redraw);
+
+    // 문제집 제목·설명·아이콘
+    if (t.dataset.he === 'icon') return pickIcon(t, (ic) => upd(x => (x.icon = ic)));
+    if (t.dataset.he === 'title') return inlineEdit(t, { value: quiz.title, placeholder: '문제집 제목', onSave: (v) => upd(x => (x.title = v), false) });
+    if (t.dataset.he === 'desc') return inlineEdit(t, { value: quiz.desc, placeholder: '문제집 설명', multiline: true, onSave: (v) => upd(x => (x.desc = v), false) });
+
+    const op = t.dataset.qe; if (!op) return;
+    const n = (typeof QS.page === 'number' ? QS.page : 1) - 1, q = qs[n], k = Number(t.dataset.k);
+    const Q = (x) => x.questions[n];
+
+    if (op === 'addq') {
+      const at = qs.length ? n + 1 : 0;
+      await upd(x => x.questions.splice(at, 0, blankQ()), false);
+      QS.page = at + 1; pendingEdit = '[data-qe="text"]';
+      return rerender();
+    }
+    if (!q) return;
+    const textOps = {
+      text: { value: q.text, placeholder: '문제를 입력하세요', multiline: true },
+      bogi: { value: q.bogi, placeholder: 'ㄱ. …', multiline: true },
+      explain: { value: q.explain, placeholder: '해설을 입력하세요', multiline: true },
+      choice: { value: q.choices?.[k], placeholder: '선택지 입력' },
+      answer: { value: q.answer, placeholder: '정답 입력' },
+      accept: { value: (q.accept || []).join(', '), placeholder: '쉼표로 구분 (없으면 비워 두기)' },
+    };
+    if (textOps[op]) {
+      return inlineEdit(t, { ...textOps[op], onSave: (v) => upd(x => {
+        const y = Q(x);
+        if (op === 'choice') y.choices[k] = v;
+        else if (op === 'accept') y.accept = v.split(',').map(s => s.trim()).filter(Boolean);
+        else y[op] = v;
+      }, op === 'bogi' && !v) });
+    }
+    switch (op) {
+      case 'setans': return upd(x => (Q(x).answer = k));
+      case 'addc': pendingEdit = `[data-qe="choice"][data-k="${q.choices.length}"]`; return upd(x => Q(x).choices.push(''));
+      case 'delc': return upd(x => {
+        const y = Q(x); y.choices.splice(k, 1); y.choiceImages?.splice(k, 1);
+        if (y.answer === k || y.answer >= y.choices.length) y.answer = 0; else if (y.answer > k) y.answer--;
+      });
+      case 'img': case 'cimg': {
+        const data = await chooseImage(op === 'img' ? 1000 : 600); if (!data) return;
+        return upd(x => { if (op === 'img') Q(x).image = data; else { Q(x).choiceImages = Q(x).choiceImages || []; Q(x).choiceImages[k] = data; } });
+      }
+      case 'delimg': return upd(x => delete Q(x).image);
+      case 'delcimg': return upd(x => (Q(x).choiceImages[k] = ''));
+      case 'addbogi': pendingEdit = '[data-qe="bogi"]'; return upd(x => (Q(x).bogi = 'ㄱ. \nㄴ. \nㄷ. '));
+      case 'delbogi': return upd(x => delete Q(x).bogi);
+      case 'type': {
+        const v = t.dataset.v; if (v === q.type) return;
+        return upd(x => {
+          const y = Q(x); y.type = v;
+          if (v === 'mc') { y.choices = y.choices?.length ? y.choices : ['', '', '', '', '']; y.answer = 0; }
+          else { y.answer = ''; y.accept = []; }
+        });
+      }
+      case 'qleft': case 'qright': {
+        const m = op === 'qleft' ? n - 1 : n + 1;
+        await upd(x => ([x.questions[n], x.questions[m]] = [x.questions[m], x.questions[n]]), false);
+        QS.page = m + 1; return rerender();
+      }
+      case 'qdel': {
+        if (!confirm(`${n + 1}번 문항을 지울까요? 되돌릴 수 없어요.`)) return;
+        await upd(x => x.questions.splice(n, 1), false);
+        QS.page = Math.min(QS.page, qs.length - 1); return rerender();
+      }
+    }
   }
 
   /* =====================================================
-   * 관리자 화면
+   * 관리자: 로그인, 학생 결과, 설정
    * ===================================================== */
-  async function renderAdmin(tab) {
-    if (sessionStorage.getItem('esr-admin') !== '1') return renderLogin();
-    const tabs = { content: '콘텐츠 관리', settings: '메뉴·사이트 설정', results: '학생 결과' };
+  function drawAdmin(tab) {
+    if (!isAdmin()) return renderLogin();
+    const tabs = { results: '📊 학생 결과', settings: '⚙️ 설정' };
     app.innerHTML = `
-      <div class="page-head"><h2>관리자</h2>
-        <a class="btn small" href="#/">사이트 보기</a>
-        <button class="btn small" id="logout">로그아웃</button></div>
+      <div class="page-head"><h2>관리자</h2><a class="btn small" href="#/">← 사이트로 돌아가기</a></div>
       <div class="admin-tabs">${Object.entries(tabs).map(([k, v]) =>
         `<a class="pill ${k === tab ? 'active' : ''}" href="#/admin/${k}" style="text-decoration:none">${v}</a>`).join('')}</div>
       <div id="admin-body"></div>`;
-    $('#logout').onclick = () => { sessionStorage.removeItem('esr-admin'); location.hash = '#/'; };
     if (tab === 'settings') return adminSettings();
-    if (tab === 'results') return adminResults();
-    return adminContent();
+    return adminResults();
   }
 
   function renderLogin() {
@@ -235,256 +833,58 @@
         <div class="page-head"><h2>관리자 로그인</h2></div>
         <form class="panel" id="login">
           <div class="field"><label for="pw">비밀번호</label><input class="input" type="password" id="pw" autocomplete="current-password" autofocus></div>
-          ${Store.mode === 'preview' ? '<p class="hint" style="color:var(--ink-3);font-size:13px;margin-top:-4px">미리보기 모드의 처음 비밀번호는 1234 입니다. 설정에서 바꿀 수 있어요.</p>' : ''}
+          ${Store.mode === 'preview' ? '<p class="edit-hint" style="margin-top:-4px">미리보기 모드의 처음 비밀번호는 1234 입니다. 설정에서 바꿀 수 있어요.</p>' : ''}
           <button class="btn primary" style="width:100%">들어가기</button>
+          <p class="edit-hint" style="margin:12px 0 0">들어가면 사이트가 편집 모드로 열려요. 글자를 누르면 바로 고칠 수 있어요.</p>
         </form>
       </div>`;
     $('#login').onsubmit = async (e) => {
       e.preventDefault();
-      if (await Store.checkAdmin($('#pw').value)) { sessionStorage.setItem('esr-admin', '1'); route(); }
-      else { toast('비밀번호가 맞지 않아요'); $('#pw').select(); }
+      if (await Store.checkAdmin($('#pw').value)) {
+        sessionStorage.setItem('esr-admin', '1'); sessionStorage.setItem('esr-view', 'edit');
+        applyChrome(); location.hash = '#/';
+        toast('편집 모드예요. 글자를 누르면 바로 고칠 수 있어요');
+      } else { toast('비밀번호가 맞지 않아요'); $('#pw').select(); }
     };
   }
 
-  /* ----- 콘텐츠 관리 ----- */
-  let adminSec = null;
-  function adminContent() {
-    if (!sectionById(adminSec)) adminSec = config.sections[0]?.id;
+  function adminSettings() {
     const body = $('#admin-body');
-    if (!adminSec) { body.innerHTML = `<div class="empty">먼저 ‘메뉴·사이트 설정’에서 메뉴를 만들어 주세요.</div>`; return; }
-    const sec = sectionById(adminSec);
-    const list = items.filter(i => i.section === sec.id);
     body.innerHTML = `
-      <div class="section-tabs">${config.sections.map(s =>
-        `<button class="section-tab ${s.id === sec.id ? 'active' : ''}" data-sec="${s.id}">${esc(s.icon)} ${esc(s.name)}</button>`).join('')}</div>
       <div class="panel">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <b>${esc(sec.name)} · ${list.length}개</b>
-          <button class="btn primary small" id="add">+ 새로 추가</button>
+        <h3 style="margin-top:0">단원과 과목</h3>
+        <p class="edit-hint" style="margin-top:-6px">한 줄에 하나씩 적어요. 첫 화면의 필터 버튼과 카드 태그가 이 목록으로 만들어져요.</p>
+        <div class="row">
+          <div class="field"><label>단원</label><textarea class="input" id="c-units" rows="5">${esc(config.units.join('\n'))}</textarea></div>
+          <div class="field"><label>과목</label><textarea class="input" id="c-subjects" rows="5">${esc(config.subjects.join('\n'))}</textarea></div>
         </div>
-        ${list.length ? list.map((i, n) => `
-          <div class="list-item">
-            <div class="card-icon" style="width:40px;height:40px;font-size:20px;background:#f0f2f7">${esc(i.icon || sec.icon)}</div>
-            <div class="grow"><b>${esc(i.title)}</b><small>${esc(i.unit || '단원 없음')}${sec.kind === 'quiz' ? ` · ${(i.questions || []).length}문항` : (i.url ? '' : ' · 링크 없음(준비 중)')}</small></div>
-            <div class="list-actions">
-              <button class="btn small" data-act="up" data-id="${i.id}" ${n === 0 ? 'disabled' : ''} aria-label="위로">↑</button>
-              <button class="btn small" data-act="down" data-id="${i.id}" ${n === list.length - 1 ? 'disabled' : ''} aria-label="아래로">↓</button>
-              <button class="btn small" data-act="edit" data-id="${i.id}">수정</button>
-              <button class="btn small danger" data-act="del" data-id="${i.id}">삭제</button>
-            </div>
-          </div>`).join('') : '<div class="empty">아직 항목이 없어요. ‘새로 추가’를 눌러 보세요.</div>'}
-      </div>`;
-    body.querySelectorAll('.section-tab').forEach(b => b.onclick = () => { adminSec = b.dataset.sec; adminContent(); });
-    $('#add').onclick = () => editItem({ section: sec.id, icon: '', title: '', desc: '', unit: '', subjects: [], url: '', fileType: 'PDF', questions: [] });
-    body.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
-      const id = b.dataset.id, act = b.dataset.act;
-      if (act === 'edit') return editItem(items.find(i => i.id === id));
-      if (act === 'del') { if (!confirm('정말 삭제할까요? 되돌릴 수 없어요.')) return; await Store.deleteItem(id); toast('삭제했어요'); }
-      if (act === 'up') await Store.moveItem(id, -1);
-      if (act === 'down') await Store.moveItem(id, 1);
-      await refresh(); adminContent();
+        <button class="btn primary small" id="save-filters">저장</button>
+      </div>
+      ${Store.mode === 'preview' ? `<div class="panel">
+        <h3 style="margin-top:0">관리자 비밀번호 (미리보기 모드)</h3>
+        <div class="row" style="align-items:center">
+          <input class="input" id="c-pw" type="text" value="${esc(config.adminPassword)}" style="max-width:240px">
+          <button class="btn small" id="save-pw" style="flex:0 0 auto">비밀번호 바꾸기</button>
+        </div>
+        <p class="edit-hint">구글 시트를 연결하면 비밀번호는 시트 쪽에서 관리하게 바뀌어요.</p>
+      </div>
+      <div class="panel">
+        <h3 style="margin-top:0">처음 상태로 되돌리기</h3>
+        <p class="edit-hint" style="margin-top:-6px">모든 카드·문제·설정·학생 결과가 지워지고 처음 예시로 돌아가요.</p>
+        <button class="btn small danger" id="reset">모든 데이터 예시로 되돌리기</button>
+      </div>` : ''}`;
+    const lines = (v) => v.split('\n').map(s => s.trim()).filter(Boolean);
+    $('#save-filters').onclick = () => updateConfig(c => { c.units = lines($('#c-units').value); c.subjects = lines($('#c-subjects').value); });
+    $('#save-pw') && ($('#save-pw').onclick = () => {
+      const v = $('#c-pw').value.trim(); if (!v) return toast('비밀번호를 비워 둘 수 없어요');
+      updateConfig(c => (c.adminPassword = v));
+    });
+    $('#reset') && ($('#reset').onclick = async () => {
+      if (!confirm('모든 카드·문제·설정·학생 결과가 지워지고 처음 예시로 돌아가요. 계속할까요?')) return;
+      await Store.resetAll(); await refresh(); toast('예시로 되돌렸어요'); rerender();
     });
   }
 
-  function editItem(orig) {
-    const item = structuredClone(orig);
-    const sec = sectionById(item.section);
-    item.questions = item.questions || [];
-    const box = openModal(`
-      <h3>${item.id ? '수정하기' : '새로 추가'} · ${esc(sec.name)}</h3>
-      <div class="row">
-        <div class="field" style="flex:0 0 90px"><label>아이콘</label><input class="input" data-f="icon" value="${esc(item.icon)}" placeholder="${esc(sec.icon)}" maxlength="4" style="text-align:center;font-size:20px"></div>
-        <div class="field"><label>제목</label><input class="input" data-f="title" value="${esc(item.title)}"></div>
-      </div>
-      <div class="field"><label>설명</label><textarea class="input" data-f="desc" rows="2">${esc(item.desc)}</textarea></div>
-      <div class="row">
-        <div class="field"><label>단원</label><select class="input" data-f="unit">
-          <option value="">(없음)</option>${config.units.map(u => `<option ${u === item.unit ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></div>
-        <div class="field"><label>과목</label><div class="pills" id="subj">${config.subjects.map(s =>
-          `<label class="pill ${item.subjects.includes(s) ? 'active' : ''}"><input type="checkbox" value="${esc(s)}" ${item.subjects.includes(s) ? 'checked' : ''} hidden>${esc(s)}</label>`).join('')}</div></div>
-      </div>
-      ${sec.kind === 'link' ? `
-        <div class="field"><label>시뮬레이션 주소</label><input class="input" data-f="url" value="${esc(item.url)}" placeholder="https://...">
-          <span class="hint">비워 두면 ‘준비 중’으로 표시돼요.</span></div>` : ''}
-      ${sec.kind === 'file' ? `
-        <div class="row">
-          <div class="field" style="flex:0 0 120px"><label>파일 종류</label><select class="input" data-f="fileType">
-            ${['PDF', 'HWP', 'PPT', '영상', '링크', '기타'].map(t => `<option ${t === item.fileType ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-          <div class="field"><label>파일 링크</label><input class="input" data-f="url" value="${esc(item.url)}" placeholder="구글 드라이브 공유 링크">
-            <span class="hint">지금은 링크를 붙여 넣어요. 구글 시트 연결 후에는 파일을 바로 올릴 수 있게 바꿀 예정이에요.</span></div>
-        </div>` : ''}
-      ${sec.kind === 'quiz' ? `<div class="field"><label>문항</label><div id="qlist"></div>
-        <button class="btn small" id="addq" type="button">+ 문항 추가</button></div>` : ''}
-      <div class="modal-actions"><button class="btn" id="cancel">취소</button><button class="btn primary" id="save">저장</button></div>`);
-
-    box.addEventListener('input', (e) => { const f = e.target.dataset.f; if (f) item[f] = e.target.value; });
-    $('#subj', box).onchange = (e) => {
-      e.target.parentElement.classList.toggle('active', e.target.checked);
-      item.subjects = [...box.querySelectorAll('#subj input:checked')].map(i => i.value);
-    };
-
-    if (sec.kind === 'quiz') {
-      const drawQs = () => {
-        $('#qlist', box).innerHTML = item.questions.map((q, n) => `
-          <div class="q-edit" data-n="${n}">
-            <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
-              <b>${n + 1}번</b>
-              <select class="input" data-q="type" style="width:auto"><option value="mc" ${q.type === 'mc' ? 'selected' : ''}>객관식</option><option value="short" ${q.type === 'short' ? 'selected' : ''}>단답형</option></select>
-              <span style="flex:1"></span>
-              <button class="btn small danger" data-qact="del" type="button">문항 삭제</button>
-            </div>
-            <textarea class="input" data-q="text" rows="2" placeholder="문제">${esc(q.text)}</textarea>
-            ${q.type === 'mc' ? `
-              <div style="margin-top:8px">${q.choices.map((c, k) => `
-                <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-                  <input type="radio" name="ans${n}" data-q="answer" value="${k}" ${Number(q.answer) === k ? 'checked' : ''} title="정답으로 지정" style="width:18px;height:18px">
-                  <input class="input" data-choice="${k}" value="${esc(c)}" placeholder="보기 ${k + 1}">
-                  <button class="btn small" data-qact="delc" data-k="${k}" type="button" ${q.choices.length <= 2 ? 'disabled' : ''}>✕</button>
-                </div>`).join('')}
-                <button class="btn small" data-qact="addc" type="button">+ 보기</button>
-                <span class="hint" style="font-size:13px;color:var(--ink-3)"> 왼쪽 동그라미 = 정답</span>
-              </div>` : `
-              <div class="row" style="margin-top:8px">
-                <input class="input" data-q="answer" value="${esc(q.answer)}" placeholder="정답">
-                <input class="input" data-q="accept" value="${esc((q.accept || []).join(', '))}" placeholder="함께 인정할 답 (쉼표로 구분)">
-              </div>`}
-            <textarea class="input" data-q="explain" rows="2" placeholder="해설 (제출 후 학생에게 보여요)" style="margin-top:8px">${esc(q.explain)}</textarea>
-          </div>`).join('') || '<div class="hint" style="color:var(--ink-3);margin-bottom:8px">아직 문항이 없어요.</div>';
-      };
-      drawQs();
-      const qOf = (el) => item.questions[Number(el.closest('.q-edit').dataset.n)];
-      $('#qlist', box).addEventListener('input', (e) => {
-        const t = e.target; if (!t.closest('.q-edit')) return;
-        const q = qOf(t);
-        if (t.dataset.choice !== undefined) q.choices[Number(t.dataset.choice)] = t.value;
-        else if (t.dataset.q === 'accept') q.accept = t.value.split(',').map(s => s.trim()).filter(Boolean);
-        else if (t.dataset.q === 'answer') q.answer = q.type === 'mc' ? Number(t.value) : t.value;
-        else if (t.dataset.q && t.dataset.q !== 'type') q[t.dataset.q] = t.value;
-      });
-      $('#qlist', box).addEventListener('change', (e) => {
-        const t = e.target;
-        if (t.dataset.q === 'answer') qOf(t).answer = Number(t.value);
-        if (t.dataset.q === 'type') {
-          const q = qOf(t); q.type = t.value;
-          if (q.type === 'mc') { q.choices = q.choices?.length ? q.choices : ['', '', '', '']; q.answer = 0; }
-          else { q.answer = ''; q.accept = []; }
-          drawQs();
-        }
-      });
-      $('#qlist', box).addEventListener('click', (e) => {
-        const b = e.target.closest('[data-qact]'); if (!b) return;
-        const n = Number(b.closest('.q-edit').dataset.n), q = item.questions[n];
-        if (b.dataset.qact === 'del') item.questions.splice(n, 1);
-        if (b.dataset.qact === 'addc') q.choices.push('');
-        if (b.dataset.qact === 'delc') {
-          const k = Number(b.dataset.k); q.choices.splice(k, 1);
-          if (q.answer >= q.choices.length || q.answer === k) q.answer = 0; else if (q.answer > k) q.answer--;
-        }
-        drawQs();
-      });
-      $('#addq', box).onclick = () => { item.questions.push({ type: 'mc', text: '', choices: ['', '', '', ''], answer: 0, explain: '' }); drawQs(); };
-    }
-
-    $('#cancel', box).onclick = closeModal;
-    $('#save', box).onclick = async () => {
-      if (!item.title.trim()) { toast('제목을 입력해 주세요'); return; }
-      if (sec.kind !== 'quiz') delete item.questions;
-      await Store.saveItem(item);
-      closeModal(); toast('저장했어요');
-      await refresh(); adminContent();
-    };
-  }
-
-  /* ----- 메뉴·사이트 설정 ----- */
-  function adminSettings() {
-    const cfg = structuredClone(config);
-    const body = $('#admin-body');
-    const KINDS = { link: '시뮬레이션형 (링크 카드)', file: '자료형 (파일 카드)', quiz: '문제형 (문제 풀이)' };
-    const draw = () => {
-      body.innerHTML = `
-        <div class="panel">
-          <h3 style="margin-top:0">사이트 이름과 소개</h3>
-          <div class="field"><label>사이트 이름</label><input class="input" id="c-title" value="${esc(cfg.title)}">
-            <span class="hint">*별표*로 감싼 부분은 큰 제목에서 형광펜으로 강조돼요. 예: 재학쌤의 *독한 지구과학 공부방*</span></div>
-          <div class="field"><label>소개 문구</label><textarea class="input" id="c-sub" rows="2">${esc(cfg.subtitle)}</textarea></div>
-        </div>
-        <div class="panel">
-          <h3 style="margin-top:0">메뉴 (첫 화면 탭)</h3>
-          <p class="hint" style="color:var(--ink-3);font-size:14px;margin-top:-6px">이름·아이콘·순서를 자유롭게 바꾸고, 새 메뉴를 만들 수 있어요. 메뉴 종류는 카드가 어떻게 동작할지 정해요.</p>
-          ${cfg.sections.map((s, n) => `
-            <div class="list-item" data-n="${n}">
-              <input class="input" data-s="icon" value="${esc(s.icon)}" maxlength="4" style="width:56px;text-align:center;font-size:18px">
-              <input class="input grow" data-s="name" value="${esc(s.name)}">
-              <small style="color:var(--ink-3);white-space:nowrap" class="kind-label">${KINDS[s.kind]}</small>
-              <div class="list-actions">
-                <button class="btn small" data-sact="up" ${n === 0 ? 'disabled' : ''}>↑</button>
-                <button class="btn small" data-sact="down" ${n === cfg.sections.length - 1 ? 'disabled' : ''}>↓</button>
-                <button class="btn small danger" data-sact="del">삭제</button>
-              </div>
-            </div>`).join('')}
-          <div class="row" style="margin-top:12px;align-items:center">
-            <select class="input" id="new-kind" style="flex:0 1 240px">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-            <button class="btn small" id="add-sec" style="flex:0 0 auto">+ 메뉴 추가</button>
-          </div>
-        </div>
-        <div class="panel">
-          <h3 style="margin-top:0">단원과 과목 (필터)</h3>
-          <div class="row">
-            <div class="field"><label>단원 (한 줄에 하나)</label><textarea class="input" id="c-units" rows="5">${esc(cfg.units.join('\n'))}</textarea></div>
-            <div class="field"><label>과목 (한 줄에 하나)</label><textarea class="input" id="c-subjects" rows="5">${esc(cfg.subjects.join('\n'))}</textarea></div>
-          </div>
-        </div>
-        ${Store.mode === 'preview' ? `<div class="panel">
-          <h3 style="margin-top:0">관리자 비밀번호 (미리보기 모드)</h3>
-          <div class="field"><input class="input" id="c-pw" type="text" value="${esc(cfg.adminPassword)}" style="max-width:240px">
-          <span class="hint">구글 시트를 연결하면 비밀번호는 시트 쪽에서 관리하게 바뀌어요.</span></div>
-          <button class="btn small danger" id="reset">모든 데이터 예시로 되돌리기</button>
-        </div>` : ''}
-        <div style="position:sticky;bottom:12px;display:flex;justify-content:flex-end">
-          <button class="btn primary" id="save-cfg">설정 저장</button></div>`;
-
-      body.querySelectorAll('[data-s]').forEach(inp => inp.oninput = () => {
-        cfg.sections[Number(inp.closest('.list-item').dataset.n)][inp.dataset.s] = inp.value;
-      });
-      body.querySelectorAll('[data-sact]').forEach(b => b.onclick = () => {
-        const n = Number(b.closest('.list-item').dataset.n), a = b.dataset.sact, S = cfg.sections;
-        if (a === 'up') [S[n - 1], S[n]] = [S[n], S[n - 1]];
-        if (a === 'down') [S[n + 1], S[n]] = [S[n], S[n + 1]];
-        if (a === 'del') {
-          const used = items.filter(i => i.section === S[n].id).length;
-          if (used) { toast(`이 메뉴에 항목이 ${used}개 있어요. 먼저 항목을 지워 주세요.`); return; }
-          S.splice(n, 1);
-        }
-        keepTop(); draw();
-      });
-      $('#add-sec').onclick = () => {
-        const kind = $('#new-kind').value;
-        cfg.sections.push({ id: 'sec' + Math.random().toString(36).slice(2, 7), name: '새 메뉴', icon: { link: '🔭', file: '📂', quiz: '✏️' }[kind], kind });
-        keepTop(); draw();
-      };
-      $('#reset') && ($('#reset').onclick = async () => {
-        if (!confirm('모든 항목·설정·학생 결과가 지워지고 처음 예시로 돌아가요. 계속할까요?')) return;
-        await Store.resetAll(); await refresh(); toast('예시로 되돌렸어요'); adminSettings();
-      });
-      $('#save-cfg').onclick = async () => {
-        keepTop();
-        const lines = (v) => v.split('\n').map(s => s.trim()).filter(Boolean);
-        if (cfg.sections.some(s => !s.name.trim())) { toast('메뉴 이름을 비워 둘 수 없어요'); return; }
-        await Store.saveConfig({ ...cfg, units: lines(cfg.units.join('\n')), subjects: lines(cfg.subjects.join('\n')) });
-        await refresh(); toast('설정을 저장했어요'); adminSettings();
-      };
-    };
-    // 화면이 다시 그려져도 입력값이 남도록 상단 입력칸을 cfg에 반영
-    const keepTop = () => {
-      if (!$('#c-title')) return;
-      cfg.title = $('#c-title').value; cfg.subtitle = $('#c-sub').value;
-      cfg.units = $('#c-units').value.split('\n'); cfg.subjects = $('#c-subjects').value.split('\n');
-      if ($('#c-pw')) cfg.adminPassword = $('#c-pw').value;
-    };
-    draw();
-  }
-
-  /* ----- 학생 결과 ----- */
   async function adminResults() {
     const results = (await Store.getResults()).reverse();
     const quizzes = [...new Map(results.map(r => [r.quizId, r.quizTitle])).entries()];
@@ -496,14 +896,14 @@
       body.innerHTML = `
         <div class="panel">
           <div class="toolbar" style="margin-bottom:12px">
-            <select class="select" id="rq"><option value="all">전체 문제집</option>${quizzes.map(([id, t]) => `<option value="${id}" ${id === sel ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+            <select class="select" id="rq"><option value="all">전체 문제집</option>${quizzes.map(([qid, t]) => `<option value="${qid}" ${qid === sel ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
             <span style="flex:1;color:var(--ink-2)">제출 ${rows.length}건 · 평균 정답률 ${avg}${rows.length ? '%' : ''}</span>
             <button class="btn small" id="csv" ${rows.length ? '' : 'disabled'}>엑셀(CSV) 내려받기</button>
             ${Store.mode === 'preview' ? '<button class="btn small danger" id="clear">결과 비우기</button>' : ''}
           </div>
           ${rows.length ? `<div class="table-wrap"><table class="results">
-            <thead><tr><th>제출 시각</th><th>학번</th><th>이름</th><th>문제집</th><th>점수</th></tr></thead>
-            <tbody>${rows.map(r => `<tr><td>${new Date(r.time).toLocaleString('ko-KR')}</td><td>${esc(r.sid)}</td><td>${esc(r.name)}</td><td>${esc(r.quizTitle)}</td><td><b>${r.score}</b> / ${r.total}</td></tr>`).join('')}</tbody>
+            <thead><tr><th>제출 시각</th><th>학번</th><th>이름</th><th>문제집</th><th>점수</th><th>학생 답</th></tr></thead>
+            <tbody>${rows.map(r => `<tr><td>${new Date(r.time).toLocaleString('ko-KR')}</td><td>${esc(r.sid)}</td><td>${esc(r.name)}</td><td>${esc(r.quizTitle)}</td><td><b>${r.score}</b> / ${r.total}</td><td>${esc((r.answers || []).join(' · '))}</td></tr>`).join('')}</tbody>
           </table></div>` : '<div class="empty">아직 제출된 결과가 없어요.</div>'}
         </div>`;
       $('#rq').onchange = (e) => { sel = e.target.value; draw(); };
@@ -522,6 +922,20 @@
     };
     draw();
   }
+
+  /* ---------- 편집 모드 클릭 처리 (한 곳에서 받기) ---------- */
+  app.addEventListener('click', (e) => {
+    if (!editing()) return;
+    const t = e.target.closest('[data-h],[data-st],[data-ct],[data-he],[data-qe]');
+    if (!t || t.closest('.is-editing') || t.disabled) return;
+    if (t.tagName === 'SELECT' || t.tagName === 'INPUT') return;
+    e.preventDefault();
+    if (location.hash.startsWith('#/quiz/')) quizEditClick(t); else homeEditClick(t);
+  });
+  app.addEventListener('change', (e) => {
+    if (!editing()) return;
+    const t = e.target.closest('[data-ct]'); if (t) homeEditChange(t);
+  });
 
   /* ---------- 시작 ---------- */
   window.addEventListener('hashchange', route);

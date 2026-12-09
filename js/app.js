@@ -302,7 +302,7 @@
     if (sec.kind === 'quiz') {
       href = `#/quiz/${i.id}`; foot = `문제 풀기 · ${(i.questions || []).length}문항`;
     } else if (i.url) {
-      href = i.url; ext = true; foot = sec.kind === 'file' ? '자료 열기' : '시뮬레이션 열기';
+      href = i.url; ext = /^https?:\/\//i.test(i.url); // 공부방 안의 페이지는 같은 탭, 바깥 사이트는 새 탭 foot = sec.kind === 'file' ? '자료 열기' : '시뮬레이션 열기';
     } else {
       foot = '준비 중';
     }

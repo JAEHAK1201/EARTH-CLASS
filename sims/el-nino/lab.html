@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>엘니뇨 비교하기 · 재학쌤의 독한 지구과학 공부방</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .stage { padding: 14px; margin-bottom: 16px; }
+    .stage-head { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; flex-wrap: wrap; }
+    .state-badge { font-weight: 800; font-size: 17px; padding: 6px 16px; border-radius: 999px; color: #fff; background: var(--no); transition: background .3s; }
+    .state-badge.el { background: var(--el); } .state-badge.la { background: var(--la); }
+    .state-desc { color: var(--ink-2); font-size: 15px; flex: 1 1 300px; }
+    .ghost { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink-2); margin: 10px 4px 0; cursor: pointer; width: fit-content; }
+    .ghost input { width: 18px; height: 18px; accent-color: var(--ink); }
+    .row { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.35fr); gap: 16px; }
+    .controls, .readout { padding: 20px 22px; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    .presets { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
+    .presets button { border: 3px solid var(--line); background: #fff; border-radius: 16px; padding: 18px 10px; cursor: pointer; font-weight: 900; font-size: 24px; color: var(--ink-2); }
+    .hint { margin: 0; font-size: 14px; color: var(--ink-3); }
+    .presets button.on[data-k="el"] { border-color: var(--el); color: var(--el); background: #fdeeea; }
+    .presets button.on[data-k="no"] { border-color: var(--no); color: var(--no); background: #eef1f7; }
+    .presets button.on[data-k="la"] { border-color: var(--la); color: var(--la); background: #e6edfc; }
+    .readout tbody th { text-align: left; width: 84px; }
+    .readout thead small { display: block; font-weight: 500; font-size: 12px; color: var(--ink-3); }
+    .v { font-weight: 800; font-size: 16px; }
+    .d { display: block; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+    .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-weight: 800; font-size: 14px; }
+    .pill.low { background: #fdeeea; color: #c2412d; } .pill.high { background: #e6edfc; color: #2449a8; }
+    .note { margin: 10px 2px 0; font-size: 13px; color: var(--ink-3); }
+    @media (max-width: 760px) {
+      .row { grid-template-columns: 1fr; }
+      .controls, .readout { padding: 16px; }
+      .presets { grid-template-columns: repeat(3, 1fr); } .presets button { font-size: 19px; padding: 14px 4px; }
+      .mini { font-size: 14px; } .readout tbody th { width: 70px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="../../#/s/sim">← 공부방으로</a>
+    <nav class="pages">
+      <a href="./">① 차근차근 이해하기</a>
+      <a href="graphs.html">② 그래프로 확인하기</a>
+      <a href="lab.html" class="on">③ 비교하기</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>엘니뇨 <span class="hl">비교하기</span></h1>
+      <p>평소·엘니뇨·라니냐 때 적도 태평양의 바다와 대기가 어떻게 다른지 비교해 보세요.</p>
+    </section>
+
+    <section class="card stage">
+      <div class="stage-head">
+        <span class="state-badge" id="state">평소</span>
+        <span class="state-desc" id="state-desc"></span>
+      </div>
+      <canvas id="cv" role="img" aria-label="적도 태평양을 서쪽에서 동쪽으로 자른 단면 그림"></canvas>
+      <label class="ghost"><input type="checkbox" id="ghost" checked> 평소 모습을 점선으로 겹쳐 보기</label>
+    </section>
+
+    <div class="row">
+      <section class="card controls">
+        <h2>🔀 무엇과 비교할까요?</h2>
+        <div class="presets">
+          <button type="button" data-k="no" data-w="0.5">평소</button>
+          <button type="button" data-k="el" data-w="0.12">엘니뇨</button>
+          <button type="button" data-k="la" data-w="0.88">라니냐</button>
+        </div>
+        <p class="hint">버튼을 번갈아 눌러 그림과 관측 결과가 어떻게 바뀌는지 비교해 보세요.</p>
+      </section>
+
+      <section class="card readout">
+        <h2>🔎 관측 결과</h2>
+        <table class="mini">
+          <thead><tr><th></th><th>서태평양<small>인도네시아·호주 부근</small></th><th>동태평양<small>페루 연안</small></th></tr></thead>
+          <tbody>
+            <tr><th>표층 수온</th><td id="t-w"></td><td id="t-e"></td></tr>
+            <tr><th>기압</th><td id="p-w"></td><td id="p-e"></td></tr>
+            <tr><th>강수량</th><td id="r-w"></td><td id="r-e"></td></tr>
+            <tr><th>용승</th><td>—</td><td id="u-e"></td></tr>
+            <tr><th>어획량</th><td>—</td><td id="f-e"></td></tr>
+            <tr><th>날씨</th><td id="x-w"></td><td id="x-e"></td></tr>
+          </tbody>
+        </table>
+        <p class="note">수온은 이해를 돕기 위해 단순하게 계산한 값이에요. 그림의 높낮이도 실제보다 크게 그렸어요.</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="scene.js"></script>
+  <script>
+  (() => {
+    const { sstW, sstE, warmCenter, NORMAL } = ElNino;
+    const $ = (id) => document.getElementById(id);
+    const ghostBox = $('ghost'); let curW = 0.5;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const stateOf = (w) => (w < 0.33 ? 'el' : w > 0.67 ? 'la' : 'no');
+
+    // 무역풍 세기(w) 하나로 그림의 모든 값을 정합니다.
+    const paramsFor = (w) => {
+      const up = clamp(w + 0.05, 0, 1);
+      return { wind: w, windShow: 1, tiltS: w, tiltT: w, surf: w * 0.11 - 0.025, deep: 0.2 + 0.8 * w,
+        up, upShow: 1, tempShow: 1, tempW: w, atm: 1, press: 1, wx: 1, wxTag: 0, cw: warmCenter(w), fish: up,
+        ghost: ghostBox.checked ? 1 : 0 };
+    };
+
+    const DESC = {
+      el: '무역풍이 약해져 따뜻한 해수가 동쪽으로 퍼졌어요. 동태평양의 용승이 약해지고, 비구름도 동쪽으로 옮겨 갔어요.',
+      no: '무역풍이 따뜻한 표층 해수를 서쪽으로 밀어 서태평양에 쌓여 있어요. 동태평양에서는 찬 해수가 올라와요(용승).',
+      la: '무역풍이 강해져 따뜻한 해수가 더 서쪽에 쌓였어요. 동태평양의 용승이 더 강해져 수온이 더 낮아졌어요.',
+    };
+    const NAME = { el: '엘니뇨', no: '평소', la: '라니냐' };
+    let last = '';
+    function updateTable(st) {
+      const w = st.tempW, s = stateOf(w), wc = warmCenter(w), up = st.up;
+      const tw = sstW(w), te = sstE(w), dw = tw - sstW(NORMAL), de = te - sstE(NORMAL);
+      const key = [s, tw.toFixed(1), te.toFixed(1), Math.round(up * 10)].join();
+      if (key === last) return; last = key;
+
+      const badge = $('state'); badge.textContent = NAME[s]; badge.className = 'state-badge ' + s;
+      $('state-desc').textContent = DESC[s];
+      document.querySelectorAll('.presets button').forEach(b => b.classList.toggle('on', b.dataset.k === s));
+
+      const temp = (v, d) => `<span class="v">${v.toFixed(1)}℃</span><span class="d ${d > 0.05 ? 'up' : d < -0.05 ? 'down' : ''}">${Math.abs(d) < 0.05 ? '평소와 같음' : `평소보다 ${d > 0 ? '↑' : '↓'} ${Math.abs(d).toFixed(1)}℃`}</span>`;
+      $('t-w').innerHTML = temp(tw, dw); $('t-e').innerHTML = temp(te, de);
+      const lowW = wc < 0.45, lowE = !lowW;   // 그림의 상승 기류 위치와 같은 기준(0.45)
+      $('p-w').innerHTML = `<span class="pill ${lowW ? 'low' : 'high'}">${lowW ? '저기압' : '고기압'}</span>`;
+      $('p-e').innerHTML = `<span class="pill ${lowE ? 'low' : 'high'}">${lowE ? '저기압' : '고기압'}</span>`;
+      const rain = (lots, more) => `<span class="v">${lots ? (more ? '💧💧💧 매우 많음' : '💧💧 많음') : (more ? '더 적음' : '적음')}</span>`;
+      $('r-w').innerHTML = rain(lowW, s === 'la'); $('r-e').innerHTML = rain(lowE, s === 'la');
+      $('u-e').innerHTML = `<span class="v">${up > 0.7 ? '강함' : up > 0.35 ? '활발' : up > 0.15 ? '약함' : '거의 없음'}</span>`;
+      $('f-e').innerHTML = `<span class="v">${up > 0.7 ? '🐟🐟🐟 매우 풍부' : up > 0.35 ? '🐟🐟 풍부' : '🐟 감소'}</span>`;
+      const wx = { el: ['☀️ 가뭄', '🌧️ 폭우·홍수'], no: ['🌧️ 비가 잦음', '☀️ 건조'], la: ['🌧️ 폭우·홍수', '☀️ 가뭄'] }[s];
+      $('x-w').innerHTML = `<b>${wx[0]}</b>`; $('x-e').innerHTML = `<b>${wx[1]}</b>`;
+    }
+
+    const scene = ElNino.create($('cv'), { speed: 3.5, onFrame: updateTable, openEast: true });
+    const apply = (instant) => scene.set(paramsFor(curW), instant);
+    document.querySelectorAll('.presets button').forEach(b => b.addEventListener('click', () => {
+      curW = Number(b.dataset.w); apply();
+    }));
+    ghostBox.addEventListener('change', () => apply());
+    apply(true);
+  })();
+  </script>
+</body>
+</html>

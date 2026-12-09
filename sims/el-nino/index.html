@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>엘니뇨 차근차근 이해하기 · 재학쌤의 독한 지구과학 공부방</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .mode-tabs { display: flex; justify-content: center; gap: 8px; margin-bottom: 12px; }
+    .mode-tabs button {
+      border: 2px solid var(--line); background: #fff; color: var(--ink-2); border-radius: 999px;
+      padding: 8px 26px; font-weight: 800; font-size: 17px; cursor: pointer;
+    }
+    .mode-tabs button[data-mode="normal"].on { border-color: var(--no); background: var(--no); color: #fff; }
+    .mode-tabs button[data-mode="el"].on { border-color: var(--el); background: var(--el); color: #fff; }
+
+    .chain { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 4px; padding: 0; margin: 0 0 14px; }
+    .chain li { display: flex; align-items: center; gap: 4px; }
+    .chain li + li::before { content: '→'; color: var(--ink-3); font-weight: 700; margin-right: 2px; }
+    .chain button {
+      padding: 4px 11px; border-radius: 999px; font-size: 14px; font-weight: 700;
+      background: #fff; border: 1px solid var(--line); color: var(--ink-3); transition: all .25s; cursor: pointer;
+    }
+    .chain .done button { color: var(--ink); border-color: #b8c3d8; }
+    .chain .now button { background: var(--hl); border-color: #e2b53a; color: var(--ink); transform: scale(1.08); }
+    .chain button:hover { border-color: var(--ink-2); }
+
+    .learn { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+    .stage { padding: 12px; position: relative; }
+    .phase {
+      position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 2;
+      padding: 5px 16px; border-radius: 999px; font-weight: 800; font-size: 15px; color: #fff;
+      box-shadow: var(--shadow); transition: opacity .3s, background .3s; pointer-events: none;
+    }
+    .phase.no { background: var(--no); } .phase.el { background: var(--el); } .phase.off { opacity: 0; }
+    .step { padding: 20px 22px; display: flex; flex-direction: column; }
+    .step-no { font-size: 13px; font-weight: 800; color: var(--ink-3); letter-spacing: .04em; }
+    .step-no b { color: var(--warm); }
+    .step h2 { margin: 2px 0 10px; font-size: 21px; letter-spacing: -0.01em; }
+    .step-body { font-size: 16px; color: var(--ink); flex: 1; }
+    .step-body p { margin: 0 0 10px; }
+    .step-body .why { background: #f5f7fb; border-radius: 12px; padding: 10px 14px; font-size: 15px; color: var(--ink-2); }
+    .step-body .key { background: #fff6dc; border-radius: 12px; padding: 10px 14px; font-weight: 700; }
+    .step-body .mini { font-size: 14px; margin-bottom: 10px; }
+    .step-body .ask { border: 1px solid #f0d48a; background: #fffaf0; border-radius: 12px; padding: 8px 14px; font-size: 15px; }
+    .step-body .ask summary { cursor: pointer; font-weight: 800; color: #8a5a00; padding: 2px 0; }
+    .step-body .ask[open] summary { margin-bottom: 6px; }
+    .step-body .ask p { margin: 0 0 8px; color: var(--ink-2); }
+    .step-body .ask .exam { background: #fff; border: 2px solid #e2b53a; border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; line-height: 1.8; font-size: 15px; }
+    .step-body .ask .more { font-size: 14px; }
+    .step-body .ask .more a { color: var(--el); font-weight: 800; }
+    .step-nav { margin-top: 14px; display: grid; grid-template-columns: 1fr auto 1.3fr; gap: 8px; }
+    .step-nav button {
+      border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 12px 10px;
+      font-weight: 800; font-size: 16px; color: var(--ink); cursor: pointer;
+    }
+    .step-nav button:disabled { opacity: .35; cursor: default; }
+    .step-nav .primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .step-nav .primary.el { background: var(--el); border-color: var(--el); }
+    @media (max-width: 900px) {
+      .learn { grid-template-columns: 1fr; }
+      .step { padding: 16px; }
+      .chain button { font-size: 13px; padding: 3px 9px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="../../#/s/sim">← 공부방으로</a>
+    <nav class="pages">
+      <a href="./" class="on">① 차근차근 이해하기</a>
+      <a href="graphs.html">② 그래프로 확인하기</a>
+      <a href="lab.html">③ 비교하기</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>엘니뇨 <span class="hl">차근차근 이해하기</span></h1>
+      <p>「다음」을 누르며 한 단계씩 따라가 보세요. 아래 단계 이름을 눌러 바로 가도 돼요. 노란 점선 상자가 지금 봐야 할 곳이에요.</p>
+    </section>
+
+    <div class="mode-tabs" role="tablist">
+      <button type="button" data-mode="normal" class="on">평소</button>
+      <button type="button" data-mode="el">엘니뇨</button>
+    </div>
+
+    <ol class="chain" id="chain"></ol>
+
+    <div class="learn">
+      <section class="card stage">
+        <div class="phase off" id="phase" aria-live="polite"></div>
+        <canvas id="cv" role="img" aria-label="적도 태평양을 서쪽에서 동쪽으로 자른 단면 그림"></canvas>
+      </section>
+      <section class="card step" aria-live="polite">
+        <div class="step-no" id="step-no"></div>
+        <h2 id="step-title"></h2>
+        <div class="step-body" id="step-body"></div>
+        <div class="step-nav">
+          <button type="button" id="prev">◀ 이전</button>
+          <button type="button" id="replay" title="이 단계 다시 보기">↺</button>
+          <button type="button" id="next" class="primary">다음 ▶</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="scene.js"></script>
+  <script>
+  (() => {
+    const { sstW, sstE, DEFAULT } = ElNino;
+    const $ = (id) => document.getElementById(id);
+    const T = (v) => `${Math.round(v)}℃`;
+    const NW = T(sstW(0.5)), NE = T(sstE(0.5)), EW = T(sstW(0.12)), EE = T(sstE(0.12));
+
+    const CHAIN = ['무역풍', '표층 해수', '심층 해수', '용승', '수온', '기압', '날씨·어장'];
+
+    /* 각 단계: 바뀌는 그림 값(set), 강조할 곳(focus), 연결 고리 번호(chain), 설명 */
+    const NORMAL_STEPS = [
+      { chain: -1, focus: [], set: {}, title: '무대 살펴보기',
+        body: `<p>적도 부근의 태평양을 <b>서쪽에서 동쪽으로 잘라</b> 옆에서 본 모습이에요.</p>
+               <p>왼쪽은 인도네시아·호주 쪽의 <b>서태평양</b>, 오른쪽은 페루(남아메리카) 쪽의 <b>동태평양</b>이에요.</p>
+               <p class="why">지금은 바람이 하나도 없다고 생각해 봐요. 바다는 평평하고 고요해요.</p>` },
+      { chain: 0, focus: ['wind'], set: { wind: 0.5, windShow: 1 }, title: '① 무역풍이 불어요',
+        body: `<p>적도 부근(위도 0°~30°)에서는 대기 대순환에 의해 <b>무역풍</b>이 불어요.</p>
+               <p>무역풍은 <b>동쪽 → 서쪽</b>으로, 즉 동태평양에서 서태평양 쪽으로 불어요.</p>
+               <p class="why">무역풍이 모든 변화의 출발점이에요. 다음 단계부터 이 바람이 바다를 어떻게 바꾸는지 따라가요.</p>` },
+      { chain: 1, focus: ['surface'], set: { surf: 0.03, tiltS: 0.5 }, title: '② 표층 해수가 서쪽으로 밀려가요',
+        body: `<p>무역풍이 바다 표면의 물(<b>표층 해수</b>)을 서쪽으로 밀어요.</p>
+               <p>밀려간 물이 서태평양에 쌓여서 <b>서쪽의 해수면이 동쪽보다 높아져요.</b></p>
+               <p class="why">흰 물결 표시가 서쪽으로 흘러가는 걸 보세요. 그림은 이해를 돕기 위해 높낮이를 과장했어요.</p>` },
+      { chain: 2, focus: ['deep'], set: { deep: 0.6, tiltT: 0.5 }, title: '③ 심층 해수는 동쪽으로 움직여요',
+        body: `<p>표층 해수가 서쪽으로 이동하는 동안, 그 아래의 <b>심층 해수</b>는 반대 방향인 <b>동쪽</b>으로 움직여요.</p>
+               <p>그래서 동태평양 쪽에는 <b>차가운 심층 해수가 얕은 곳까지</b> 올라와 있어요.</p>
+               <p class="why">그 결과 위쪽의 표층 해수층은 <b>서쪽에서 두껍고, 동쪽에서 얇아져요.</b></p>` },
+      { chain: 3, focus: ['east'], set: { up: 0.55, upShow: 1 }, title: '④ 동태평양에서 용승이 일어나요',
+        body: `<p>동쪽으로 온 차가운 심층 해수는 동태평양 연안에서 <b>위로 올라와요.</b> 이것을 <b>용승</b>이라고 해요.</p>
+               <p>깊은 곳의 물에는 <b>영양염류</b>(초록 점)가 많아서, 용승이 일어나면 영양염류가 표층까지 올라와요.</p>` },
+      { chain: 4, focus: ['westTop', 'eastTop'], set: { tempShow: 1 }, title: '⑤ 동서의 수온이 달라져요',
+        body: `<p><b>서태평양</b>: 따뜻한 해수가 두껍게 쌓여 <b class="up">수온이 높아요</b> (약 ${NW}).</p>
+               <p><b>동태평양</b>: 용승한 찬 해수 때문에 <b class="down">수온이 낮아요</b> (약 ${NE}).</p>
+               <p class="why">바다 색이 빨갈수록 따뜻하고, 파랄수록 차가워요. 진한 빨간 덩어리(🔥)가 <b>가장 따뜻한 곳</b>이에요. 지금은 서태평양에 있어요.</p>` },
+      { chain: 5, focus: ['sky'], set: { atm: 1, press: 1 }, title: '⑥ 기압이 달라져요',
+        body: `<p><b>서태평양</b>: 🔥 <b>가장 따뜻한 곳</b> 위에서 바다가 공기를 데워 <b>상승 기류</b>가 생겨요 → <b class="up">저기압</b></p>
+               <p><b>동태평양</b>: 차가운 바다 위에서 공기가 내려와요(<b>하강 기류</b>) → <b class="down">고기압</b></p>
+               <p class="why">이렇게 적도를 따라 동서 방향으로 도는 대기 순환이 생겨요(워커 순환).</p>` },
+      { chain: 6, focus: ['sky', 'east'], set: { wx: 1, wxTag: 1, fish: 0.55 }, title: '⑦ 날씨와 어장이 정해져요',
+        body: `<p><b>서태평양</b>: 상승 기류로 구름이 많이 생겨 <b>비가 많이 와요.</b></p>
+               <p><b>동태평양</b>: 하강 기류로 <b>맑고 건조해요.</b> 용승으로 영양염류가 풍부해 물고기가 많은 <b>황금 어장</b>이에요.</p>` },
+      { chain: 7, focus: [], set: {}, title: '정리: 평소 모습',
+        body: `<table class="mini">
+                 <thead><tr><th></th><th>서태평양</th><th>동태평양</th></tr></thead>
+                 <tbody>
+                   <tr><th>수온</th><td class="up"><b>높다</b></td><td class="down"><b>낮다</b></td></tr>
+                   <tr><th>기압</th><td>저기압</td><td>고기압</td></tr>
+                   <tr><th>강수량</th><td>많다</td><td>적다</td></tr>
+                   <tr><th>용승</th><td>—</td><td>활발 (황금 어장)</td></tr>
+                 </tbody>
+               </table>
+               <p class="key">무역풍 → 표층 해수 서쪽 이동 → 심층 해수 동쪽 이동 → 동쪽 용승 → 수온 차이 → 기압 차이 → 날씨</p>` },
+    ];
+
+    // 엘니뇨: 처음에는 무역풍과 바다만 보여 주고, 하나씩 꺼내 보입니다.
+    // pre가 있는 단계는 「평소 모습」을 먼저 보여 준 뒤 「엘니뇨 때 모습」으로 바뀝니다.
+    const EL_START = { ...DEFAULT, wind: 0.5, windShow: 1, surf: 0.03, tiltS: 0.5, tiltT: 0.5, deep: 0.6 };
+    const EL_STEPS = [
+      { chain: -1, focus: [], set: EL_START, title: '평소 모습에서 출발',
+        body: `<p>평소처럼 <b>무역풍</b>이 불어 표층 해수가 서쪽에 쌓여 있고, <b>심층 해수</b>는 동쪽으로 움직이고 있어요.</p>
+               <p>그런데 어떤 해에는 <b>무역풍이 평소보다 약해져요.</b> 그러면 무슨 일이 생길까요?</p>
+               <p class="why">나머지는 잠시 숨겨 두었어요. 무역풍부터 한 단계씩 따라가 봐요.</p>` },
+      { chain: 0, focus: ['wind'], set: { wind: 0.12, ghost: 1 }, title: '① 무역풍이 약해져요',
+        body: `<p>무역풍이 <b>평소보다 약해졌어요.</b> 빨간 화살표가 가늘고 짧아졌어요.</p>
+               <p>바다를 서쪽으로 밀어 주던 힘이 줄어들었어요.</p>` },
+      { chain: 1, focus: ['surface'], set: { surf: -0.015, tiltS: 0.12 }, title: '② 따뜻한 표층 해수가 동쪽으로 퍼져요',
+        body: `<p>서쪽으로 미는 힘이 약해지니, 서태평양에 쌓여 있던 <b>표층 해수가 동쪽으로 되돌아와 퍼져요.</b></p>
+               <p>해수면의 기울기가 <b>평소보다 완만</b>해져요.</p>
+               <p class="why">검은 <b>점선은 평소 해수면</b>이에요. 평소와 비교해 보세요.</p>` },
+      { chain: 2, focus: ['deep'], set: { tiltT: 0.12, deep: 0.2 }, title: '③ 심층 해수의 이동이 약해져요',
+        body: `<p>서쪽에 쌓인 물이 줄어드니, <b>심층 해수가 동쪽으로 가는 흐름도 약해져요.</b></p>
+               <p>그래서 동태평양에서는 표층 해수층이 <b>평소보다 두꺼워져요.</b></p>
+               <p class="why">흰 점선이 평소의 표층·심층 경계예요.</p>` },
+      { chain: 3, focus: ['east'], pre: { upShow: 1, up: 0.55 }, set: { upShow: 1, up: 0.17 }, title: '④ 용승이 약해져요',
+        body: `<p>먼저 <b>평소의 용승</b>이 나타나고, 잠시 뒤 <b>엘니뇨 때 모습</b>으로 바뀌어요.</p>
+               <p>심층 해수가 동쪽으로 잘 오지 않으니, 동태평양에서 찬 해수가 위로 잘 올라오지 못해요. <b>용승이 약해지고</b> 영양염류도 적게 올라와요.</p>` },
+      { chain: 4, focus: ['westTop', 'eastTop'], pre: { tempShow: 1 }, set: { tempShow: 1, tempW: 0.12 }, title: '⑤ 수온이 바뀌어요',
+        body: `<p>먼저 <b>평소 수온</b>이 나타나고, 잠시 뒤 <b>엘니뇨 때 수온</b>으로 바뀌어요.</p>
+               <p><b>동태평양</b>: 용승이 약해져 <b class="up">수온이 높아져요</b> (약 ${NE} → ${EE}).</p>
+               <p><b>서태평양</b>: <b class="down">수온이 조금 낮아져요</b> (약 ${NW} → ${EW}).</p>
+               <p>🔥 <b>가장 따뜻한 곳</b>도 서태평양에서 <b>중앙~동태평양 쪽으로 옮겨 가요.</b></p>
+               <p class="key">동태평양~중앙 태평양의 표층 수온이 평소보다 높은 상태가 몇 달 이상 계속되는 현상, 이것이 바로 엘니뇨예요!</p>` },
+      { chain: 5, focus: ['sky'], pre: { atm: 1, press: 1 }, set: { atm: 1, press: 1, cw: 0.66 }, title: '⑥ 기압이 평소와 반대가 돼요',
+        body: `<p>먼저 <b>평소의 대기 순환</b>이 나타나고, 잠시 뒤 <b>엘니뇨 때 모습</b>으로 바뀌어요.</p>
+               <p class="key">상승 기류는 🔥 <b>가장 따뜻한 곳</b> 위에서 생겨요. 가장 따뜻한 곳이 동쪽으로 옮겨 갔으니, <b>상승 기류도 따라서 동쪽으로</b> 옮겨 가요.</p>
+               <p><b>동태평양</b>: 따뜻해진 바다 위에 상승 기류가 생겨 <b class="up">저기압</b>이 돼요.</p>
+               <p><b>서태평양</b>: 하강 기류가 생겨 <b class="down">고기압</b>이 돼요.</p>
+               <details class="ask">
+                 <summary>🤔 「상승 기류는 동태평양이에요, 중앙 태평양이에요?」</summary>
+                 <p><b>실제로는</b> 🔥 가장 따뜻한 바다가 중앙 태평양 쪽으로 옮겨 가서, <b>가장 강한 상승 기류는 중앙 태평양</b>에 생겨요. 동쪽 끝(남아메리카 앞바다)에는 <b>약한</b> 하강 기류가 남을 수 있지만(흐린 점선), 평소보다는 훨씬 약해요.</p>
+                 <p><b>교과서·문제집은</b> 태평양을 서·동 <b>둘로만</b> 나누고, <b>평소와 비교한 변화</b>를 말해요. 그래서 「동태평양에 상승 기류」는 <b>중앙~동태평양 전체</b>가 평소보다 수온이 높아지고 → 기압이 낮아지고 → 강수량이 늘어난다는 뜻이에요.</p>
+                 <div class="exam">📝 <b>문제 풀 때는 이렇게!</b><br>
+                   엘니뇨 때 <b>동태평양</b> → <b class="down">기압 하강</b> · <b class="up">강수량 증가(홍수)</b><br>
+                   엘니뇨 때 <b>서태평양</b> → <b class="up">기압 상승</b> · <b class="down">강수량 감소(가뭄)</b></div>
+                 <p class="more">더 자세한 설명은 <a href="graphs.html">② 그래프로 확인하기</a> 아래쪽에 있어요.</p>
+               </details>` },
+      { chain: 6, focus: ['sky', 'east'], pre: { fish: 0.55 }, set: { wx: 1, wxTag: 1, fish: 0.17 }, title: '⑦ 날씨와 어장이 바뀌어요',
+        body: `<p><b>동태평양</b>(페루 연안): 상승 기류로 비가 많이 와서 <b>홍수</b>가 나요. 영양염류가 줄어 <b>어획량이 감소</b>해요.</p>
+               <p><b>서태평양</b>(인도네시아·호주): 하강 기류로 비가 적게 와서 <b>가뭄</b>이 생겨요.</p>` },
+      { chain: 7, focus: [], set: {}, title: '정리: 평소 vs 엘니뇨',
+        body: `<table class="mini">
+                 <thead><tr><th></th><th>서태평양</th><th>동태평양</th></tr></thead>
+                 <tbody>
+                   <tr><th>무역풍</th><td colspan="2">평소보다 <b>약해짐</b></td></tr>
+                   <tr><th>수온</th><td>높다 → <b class="down">낮아짐</b></td><td>낮다 → <b class="up">높아짐</b></td></tr>
+                   <tr><th>기압</th><td>저 → <b>고기압</b></td><td>고 → <b>저기압</b></td></tr>
+                   <tr><th>강수량</th><td>많다 → <b>적다</b><br>가뭄</td><td>적다 → <b>많다</b><br>홍수</td></tr>
+                   <tr><th>용승</th><td>—</td><td>활발 → <b>약해짐</b><br>어획량 감소</td></tr>
+                 </tbody>
+               </table>
+               <p class="why">무역풍이 반대로 <b>평소보다 강해지면</b>? 「③ 비교하기」에서 라니냐도 확인해 보세요.</p>` },
+    ];
+
+    // 단계마다 그림 값을 누적해서 미리 만들어 둡니다.
+    const build = (steps, start) => {
+      let cur = { ...start };
+      return steps.map(st => (cur = { ...cur, ...st.set }));
+    };
+    const MODES = { normal: { steps: NORMAL_STEPS }, el: { steps: EL_STEPS } };
+    MODES.normal.states = build(NORMAL_STEPS, DEFAULT);
+    MODES.el.states = build(EL_STEPS, MODES.normal.states[MODES.normal.states.length - 1]);
+
+    const scene = ElNino.create($('cv'), { speed: 1.4, openEast: true });
+    let mode = location.hash === '#el' ? 'el' : 'normal', idx = 0;
+
+    function render() {
+      const { steps } = MODES[mode], st = steps[idx], last = steps.length - 1;
+      $('step-no').innerHTML = `${mode === 'el' ? '엘니뇨' : '평소'} · <b>${idx + 1}</b> / ${steps.length}`;
+      $('step-title').textContent = st.title;
+      $('step-body').innerHTML = st.body;
+      $('chain').innerHTML = CHAIN.map((c, i) =>
+        `<li class="${st.chain === 7 || i < st.chain ? 'done' : ''} ${i === st.chain ? 'now' : ''}"><button type="button" data-c="${i}">${mode === 'el' && i === 0 ? '무역풍 약화' : c}</button></li>`).join('');
+      $('prev').disabled = idx === 0;
+      const next = $('next');
+      next.classList.toggle('el', mode === 'el' || idx === last);
+      next.textContent = idx < last ? '다음 ▶' : mode === 'normal' ? '엘니뇨로 ▶' : '그래프로 확인하기 ▶';
+      document.querySelectorAll('.mode-tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+      scene.focus(st.focus);
+    }
+
+    // i단계로 이동: 바로 앞 단계 모습에서 출발해 i단계 모습으로 천천히 바뀝니다.
+    // pre가 있으면: 평소 모습을 먼저 보여 주고 → 잠시 뒤 엘니뇨 때 모습으로 바꿉니다.
+    let timer = null;
+    const phase = (text, kind) => { const p = $('phase'); p.textContent = text; p.className = 'phase ' + (text ? kind : 'off'); };
+    function go(i, { replay = false } = {}) {
+      clearTimeout(timer);
+      const { steps, states } = MODES[mode], from = states[Math.max(0, i - 1)];
+      if (replay || i !== idx + 1) scene.set(from, true);
+      idx = i; render();
+      if (steps[i].pre) {
+        scene.set({ ...from, ...steps[i].pre });
+        phase('평소에는…', 'no');
+        timer = setTimeout(() => { scene.set(states[i]); phase('엘니뇨 때는…', 'el'); }, 2600);
+      } else {
+        scene.set(states[i]); phase('');
+      }
+    }
+    function setMode(m) {
+      if (m === mode) return;
+      clearTimeout(timer); phase('');
+      mode = m; idx = 0;
+      scene.set(MODES[m].states[0], m === 'normal');
+      render();
+      history.replaceState(null, '', m === 'el' ? '#el' : location.pathname);
+    }
+
+    $('next').addEventListener('click', () => {
+      const last = MODES[mode].steps.length - 1;
+      if (idx < last) go(idx + 1);
+      else if (mode === 'normal') { setMode('el'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+      else location.href = 'graphs.html';
+    });
+    $('prev').addEventListener('click', () => { if (idx > 0) go(idx - 1); });
+    $('replay').addEventListener('click', () => go(idx, { replay: true }));
+    // 연결 고리를 누르면 그 단계로 이동합니다.
+    $('chain').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-c]'); if (!b) return;
+      const i = MODES[mode].steps.findIndex(st => st.chain === Number(b.dataset.c));
+      if (i >= 0) go(i);
+    });
+    document.querySelectorAll('.mode-tabs button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') $('next').click();
+      if (e.key === 'ArrowLeft') $('prev').click();
+    });
+
+    scene.set(MODES[mode].states[0], true);
+    render();
+  })();
+  </script>
+</body>
+</html>

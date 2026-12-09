@@ -6,7 +6,11 @@
 const Store = (() => {
   const KEY = 'esr-data-v1';
 
+  const ELNINO = { id: 'sim-elnino', section: 'sim', icon: '🌊', title: '엘니뇨 탐구실', unit: '대기와 해양', subjects: ['통합과학'],
+    desc: '무역풍부터 표층·심층 해수, 용승, 수온, 기압, 강수량까지 평소와 엘니뇨 때의 변화를 단계별로 따라가고, 교과서 수온 그래프로 확인하고, 평소·엘니뇨·라니냐를 비교해 봅니다.', url: 'sims/el-nino/' };
+
   const SAMPLE = {
+    added: [ELNINO.id],
     config: {
       title: '재학쌤의 *독한 지구과학 공부방*',
       subtitle: '지구과학의 낭만을 같이 한번 누려봅시다.',
@@ -21,6 +25,7 @@ const Store = (() => {
       adminPassword: '1234', // 미리보기 모드 전용. 실제 서버 연결 후에는 구글 시트에서 확인합니다.
     },
     items: [
+      ELNINO,
       { id: 's1', section: 'sim', icon: '🌋', title: '판 경계 탐구실', unit: '고체 지구', subjects: ['통합과학', '지구과학'],
         desc: '발산·수렴·보존 경계에서 판이 움직이는 모습과 지형 변화를 관찰합니다.', url: '' },
       { id: 's2', section: 'sim', icon: '☁️', title: '단열 변화와 구름 생성', unit: '대기와 해양', subjects: ['지구시스템과학'],
@@ -55,7 +60,17 @@ const Store = (() => {
   const load = () => {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const d = JSON.parse(raw);
+        // 새로 만든 시뮬레이션 카드는 이미 저장된 데이터에도 한 번만 넣어 줍니다(지운 뒤엔 다시 넣지 않음).
+        d.added = d.added || [];
+        if (!d.added.includes(ELNINO.id)) {
+          d.added.push(ELNINO.id);
+          if (!d.items.some(i => i.id === ELNINO.id)) d.items.unshift(structuredClone(ELNINO));
+          try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 저장 실패는 무시 */ }
+        }
+        return d;
+      }
     } catch (e) { /* 손상된 데이터는 예시로 되돌림 */ }
     return structuredClone(SAMPLE);
   };

@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>엘니뇨 그래프로 확인하기 · 재학쌤의 독한 지구과학 공부방</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+  <link rel="stylesheet" href="common.css">
+  <style>
+    /* 단계 고리 */
+    .chain { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 4px; padding: 0; margin: 0 0 14px; }
+    .chain li { display: flex; align-items: center; gap: 4px; }
+    .chain li + li::before { content: '→'; color: var(--ink-3); font-weight: 700; margin-right: 2px; }
+    .chain button {
+      padding: 4px 11px; border-radius: 999px; font-size: 14px; font-weight: 700; cursor: pointer;
+      background: #fff; border: 1px solid var(--line); color: var(--ink-3); transition: all .25s;
+    }
+    .chain .done button { color: var(--ink); border-color: #b8c3d8; }
+    .chain .now button { background: var(--hl); border-color: #e2b53a; color: var(--ink); transform: scale(1.08); }
+    .chain button:hover { border-color: var(--ink-2); }
+
+    /* 한눈에: 왼쪽 시뮬레이션 + 넘기기, 오른쪽 그래프 두 개 */
+    .board { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 14px; }
+    .col { display: flex; flex-direction: column; gap: 14px; }
+    .panel { padding: 10px 12px 12px; }
+    .panel h3 { margin: 0 2px 6px; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; }
+    .tag.sim { background: #e6edfc; color: #2449a8; } .tag.sec { background: #fdeeea; color: #b3361f; } .tag.map { background: #e4f5ec; color: #17784c; }
+    .panel h3 small { font-weight: 600; color: var(--ink-3); font-size: 13px; }
+    .stepbar { padding: 14px 16px; }
+    .step-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .step-head b { font-size: 18px; }
+    .step-no { font-size: 13px; font-weight: 800; color: var(--ink-3); }
+    .step-no b { color: var(--warm); font-size: 13px; }
+    .step-nav { display: grid; grid-template-columns: 1fr auto 1.3fr; gap: 8px; }
+    .step-nav button { border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 11px 10px; font-weight: 800; font-size: 16px; color: var(--ink); cursor: pointer; }
+    .step-nav button:disabled { opacity: .35; cursor: default; }
+    .step-nav .primary { background: var(--el); border-color: var(--el); color: #fff; }
+    .play { width: 100%; margin-top: 8px; border: 1px solid var(--line); background: #f5f7fb; border-radius: 10px; padding: 7px; font-weight: 700; font-size: 14px; cursor: pointer; color: var(--ink); }
+
+    .probe { padding: 12px 18px; margin-bottom: 16px; display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; }
+    .probe b.pin { font-size: 16px; }
+    .probe .read { font-size: 15px; color: var(--ink-2); }
+    .probe .read b { color: var(--ink); }
+    .probe .hint { font-size: 13px; color: var(--ink-3); margin-left: auto; }
+    canvas.drag { cursor: ew-resize; touch-action: pan-y; }
+
+    /* 찾아보기 */
+    .find { padding: 20px 22px; }
+    .find h2 { margin: 0 0 4px; font-size: 19px; }
+    .find > p { margin: 0 0 12px; color: var(--ink-2); font-size: 15px; }
+    .note { margin: 12px 2px 0; font-size: 13px; color: var(--ink-3); }
+    .why h2 { line-height: 1.4; }
+    .why-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 4px 0 14px; }
+    .why-box { background: #f7f9fc; border-radius: 14px; padding: 14px 16px; }
+    .why-box h3 { margin: 0 0 6px; font-size: 16px; }
+    .why-box p { margin: 0 0 8px; font-size: 15px; line-height: 1.65; } .why-box p:last-child { margin: 0; }
+    .why-table { margin-bottom: 12px; }
+    .tip { background: #fff6dc; border: 3px solid #e2b53a; border-radius: 16px; padding: 16px 20px; margin: 4px 0 0; }
+    .tip-h { font-size: 20px; font-weight: 900; margin-bottom: 10px; }
+    .tip-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; background: #fff; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; font-size: 17px; }
+    .tip-k { min-width: 170px; }
+    .tip-n { margin: 6px 0 0; font-size: 15px; color: var(--ink-2); }
+
+    @media (max-width: 960px) {
+      .board { grid-template-columns: 1fr; }
+      .why-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .chain button { font-size: 13px; padding: 3px 9px; }
+      .find { padding: 16px; }
+      .probe .hint { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="../../#/s/sim">← 공부방으로</a>
+    <nav class="pages">
+      <a href="./">① 차근차근 이해하기</a>
+      <a href="graphs.html" class="on">② 그래프로 확인하기</a>
+      <a href="lab.html">③ 비교하기</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>엘니뇨 <span class="hl">그래프로 확인하기</span></h1>
+      <p>차근차근 이해하기에서 본 변화가 교과서의 <b>수온 연직 단면</b>과 <b>표층 수온 분포</b>에서는 어떻게 보이는지 함께 따라가 봐요.</p>
+    </section>
+
+    <ol class="chain" id="chain"></ol>
+
+    <div class="board">
+      <div class="col">
+        <section class="card panel">
+          <h3><span class="tag sim">🌊 시뮬레이션</span><small>적도를 따라 자른 옆모습</small></h3>
+          <canvas id="cv" class="drag" role="img" aria-label="적도 태평양 단면 시뮬레이션"></canvas>
+        </section>
+        <section class="card stepbar" aria-live="polite">
+          <div class="step-head"><span class="step-no" id="step-no"></span><b id="step-title"></b></div>
+          <div class="step-nav">
+            <button type="button" id="prev">◀ 이전</button>
+            <button type="button" id="replay" title="이 단계 다시 보기">↺</button>
+            <button type="button" id="next" class="primary">다음 ▶</button>
+          </div>
+          <button type="button" class="play" id="play">▶ 처음부터 자동으로 보기</button>
+        </section>
+      </div>
+      <div class="col">
+        <section class="card panel">
+          <h3><span class="tag sec">📈 수온 연직 단면</span><small>적도를 따라 자른 바닷속 수온</small></h3>
+          <canvas id="cs" class="drag" role="img" aria-label="깊이와 경도에 따른 수온 분포 그래프"></canvas>
+        </section>
+        <section class="card panel">
+          <h3><span class="tag map">🗺️ 표층 수온 분포</span><small>위에서 본 바다 표면 · 흰 점선 = 적도</small></h3>
+          <canvas id="cm" class="drag" role="img" aria-label="태평양 표층 수온 지도"></canvas>
+        </section>
+      </div>
+    </div>
+
+    <section class="card probe">
+      <b class="pin">📍 같은 곳 비교하기</b>
+      <span class="read" id="read"></span>
+      <span class="hint">세 그림 중 아무 곳이나 누르고 좌우로 끌어 보세요.</span>
+    </section>
+
+    <section class="card find why">
+      <h2>❓ 엘니뇨 때 상승 기류는 중앙 태평양? 동태평양?</h2>
+      <p>위 시뮬레이션에서는 상승 기류가 <b>중앙 태평양</b>에 생기고, 동태평양 끝에는 하강 기류가 남아 있어요.
+         그런데 문제집에는 <b>“엘니뇨 때 동태평양에 상승 기류가 생긴다”</b>고 쓰여 있어요. 왜 그런지 알아봐요.</p>
+
+      <div class="why-grid">
+        <div class="why-box">
+          <h3>① 실제로 일어나는 일</h3>
+          <p>무역풍이 약해지면 따뜻한 바닷물이 동쪽으로 퍼지고, <b>🔥 가장 따뜻한 바다는 중앙 태평양</b> 쪽으로 옮겨 가요.
+             공기는 가장 따뜻한 바다 위에서 가장 잘 올라가므로, <b>가장 강한 상승 기류는 중앙 태평양</b>에 생겨요.</p>
+          <p>남아메리카 바로 앞바다는 중앙 태평양보다 덜 따뜻해서 약한 하강 기류가 남아 있을 수 있어요. 그래도 <b>평소의 강한 하강 기류보다는 훨씬 약해요.</b></p>
+        </div>
+        <div class="why-box">
+          <h3>② 교과서는 ‘평소와 비교한 변화’를 말해요</h3>
+          <p>교과서와 문제집은 <b>평소보다 어떻게 바뀌었는지</b>를 말해요.</p>
+          <p>엘니뇨 때 동태평양은 평소보다 <b>수온이 높아져요</b> → 평소보다 <b>기압이 낮아지고</b> → 평소보다 <b>상승 기류가 활발해져</b>
+             → <b>강수량이 늘어요(홍수)</b>. 실제로 페루·에콰도르 연안은 엘니뇨 때 평소보다 비가 많이 와요.</p>
+          <p>서태평양은 반대로 평소보다 <b>기압이 높아지고 강수량이 줄어요(가뭄)</b>.</p>
+        </div>
+        <div class="why-box">
+          <h3>③ ‘동태평양’은 넓은 범위를 한꺼번에 부르는 말이에요</h3>
+          <p>교과서는 태평양을 <b>서태평양과 동태평양 둘로만</b> 나누어 말하는 경우가 많아요.
+             이때 ‘동태평양’에는 중앙 태평양도 함께 들어가요.</p>
+          <p>그래서 교과서에서 <b>“동태평양에 상승 기류”</b>라고 하면, 실제로는 <b>중앙 태평양과 동태평양에서 함께 일어나는 전체적인 변화</b>를 한 번에 말하는 거예요.</p>
+        </div>
+      </div>
+
+      <table class="mini why-table">
+        <thead><tr><th>엘니뇨 때 (평소와 비교)</th><th>서태평양 (인도네시아·호주)</th><th>중앙~동태평양 (교과서의 ‘동태평양’)</th></tr></thead>
+        <tbody>
+          <tr><th>표층 수온</th><td class="down">낮아짐 ▼</td><td class="up">높아짐 ▲</td></tr>
+          <tr><th>기압</th><td class="up">높아짐 ▲</td><td class="down">낮아짐 ▼</td></tr>
+          <tr><th>상승 기류</th><td>약해짐 (하강 기류 우세)</td><td>활발해짐</td></tr>
+          <tr><th>강수량</th><td class="down">줄어듦 ▼ → 가뭄·산불</td><td class="up">늘어남 ▲ → 홍수</td></tr>
+        </tbody>
+      </table>
+
+      <div class="tip">
+        <div class="tip-h">📝 문제 풀 때는 이렇게!</div>
+        <div class="tip-row"><span class="tip-k">엘니뇨 때 <b>동태평양</b></span><span>→ <b class="down">기압 하강</b> · 상승 기류 활발 · <b class="up">강수량 증가 → 홍수</b></span></div>
+        <div class="tip-row"><span class="tip-k">엘니뇨 때 <b>서태평양</b></span><span>→ <b class="up">기압 상승</b> · 하강 기류 우세 · <b class="down">강수량 감소 → 가뭄</b></span></div>
+        <p class="tip-n">문제집의 ‘동태평양’ = <b>중앙~동태평양 전체</b>가 <b>평소와 비교해</b> 어떻게 바뀌었는지를 말해요.</p>
+      </div>
+      <p class="note">이 페이지의 그래프는 이해를 돕기 위해 단순한 계산으로 그린 그림이에요. 실제 관측 그래프는 교과서와 수업 자료에서 확인하세요.</p>
+    </section>
+  </main>
+
+  <script src="scene.js"></script>
+  <script>
+  (() => {
+    const { DEFAULT } = ElNino;
+    const $ = (id) => document.getElementById(id);
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const lerp = (a, b, k) => a + (b - a) * k;
+    const FONT = "'Pretendard Variable', 'Malgun Gothic', sans-serif";
+
+    /* ---------- 경도 ↔ 시뮬레이션 위치 : 시뮬레이션 양 끝은 연직 단면과 같은 140°E ~ 100°W ----------
+       시뮬레이션은 개념도라, 엘니뇨 때 🔥·비구름이 ①·③ 페이지처럼 오른쪽 2/3 지점에 오도록
+       그 지점을 그래프의 🔥 경도(165°W)에 맞춰 이어 줍니다. */
+    const LON_W = 140, LON_E = 260;
+    const ANCH = [[0, 140], [0.66, 195], [1, 260]];
+    const pw = (v, a, b) => { for (let i = 0; i < ANCH.length - 1; i++) { const p = ANCH[i], q = ANCH[i + 1]; if (v <= q[a] || i === ANCH.length - 2) return lerp(p[b], q[b], (v - p[a]) / (q[a] - p[a])); } };
+    const suOf = (lon) => pw(lon, 1, 0);
+    const lonOf = (su) => pw(su, 0, 1);
+    const lonName = (lon) => { lon = Math.round(lon / 5) * 5; return lon < 180 ? `${lon}°E` : lon === 180 ? '180°' : `${360 - lon}°W`; };
+
+    /* ---------- 단순 모형 (실제 경도 기준, 교과서 그래프 모양에 맞춤) ----------
+       엘니뇨 정도 0 = 평소, 1 = 엘니뇨. 표층 수온은 시뮬레이션의 수온 값(w), 수온약층은 기울기 값(k)에서 계산 */
+    const elK = (v) => clamp((0.5 - v) / 0.38, -0.3, 1);
+    const hotLonOf = (w) => lerp(150, 195, elK(w));            // 🔥 평소 150°E → 엘니뇨 165°W 부근(시뮬레이션에서는 오른쪽 2/3 지점)
+    const warmU = (w) => suOf(hotLonOf(w));
+    function surfaceT(lon, w) {
+      const k = elK(w);
+      const front = lerp(198, 228, k), drop = lerp(6.5, 3.5, k);  // 찬 물이 시작되는 경도, 동쪽이 얼마나 차가운지
+      return 29.6 - drop / (1 + Math.exp(-(lon - front) / 14)) + 0.7 * Math.exp(-(((lon - hotLonOf(w)) / 25) ** 2)) - Math.max(0, 135 - lon) * 0.05 - 0.9 * Math.max(0, k) * Math.exp(-(((lon - 135) / 30) ** 2));  // 엘니뇨 때 서태평양은 조금 식음
+    }
+    // 수온약층(20℃ 부근) 깊이와 두께: 평소엔 서쪽 깊고 동쪽은 해수면 가까이 솟아오름(용승), 엘니뇨엔 평평
+    function thermo(lon, k) {
+      const x = clamp((lon - 140) / 120, 0, 1), e = clamp(elK(k), 0, 1);
+      const D = lerp(148 - 103 * x ** 1.4, 155 - 55 * x * x, e);
+      const Th = lerp(lerp(103, 80, x), lerp(103, 95, x), e);
+      return { x, e, D, Th };
+    }
+    function secT(lon, z, P) {
+      const { x, e, D, Th } = thermo(lon, P.k), Ts = surfaceT(lon, P.w), zz = Math.min(1, z / 200);
+      const Td = 16 - 0.0155 * z + 0.6 * Math.exp(-(((x - 0.2) / 0.15) ** 2)) * zz - 0.5 * x * (1 - e) * zz;  // 깊은 곳도 조금씩 물결치게
+      const sg = (d) => 0.5 * (1 - Math.tanh((d - D) / (Th / 2.6)));
+      return Td + (Ts - 0.004 * z - Td) * Math.min(1, sg(z) / sg(0));
+    }
+    function mapT(lat, lon, P) {
+      const coast = -8 * Math.max(0, P.up - 0.05) * Math.exp(-(((lon - 281) / 14) ** 2)) * Math.exp(-((lat + 10) ** 2) / 220);
+      return 28.5 - 0.0062 * lat * lat + (surfaceT(lon, P.w) - 28.5) * Math.exp(-((lat + 2) ** 2) / 160) + coast;
+    }
+    const hottestLon = (P) => { let best = -99, bl = 150; for (let lon = 125; lon <= 280; lon += 1) { const T = surfaceT(lon, P.w); if (T > best) { best = T; bl = lon; } } return bl; };
+
+    /* ---------- 색 ---------- */
+    const STOPS = [[0, [20, 30, 110]], [6, [35, 80, 190]], [10, [60, 140, 220]], [14, [110, 200, 220]], [18, [170, 225, 190]],
+                   [21, [240, 230, 120]], [24, [250, 180, 70]], [27, [240, 110, 50]], [30, [205, 40, 35]], [32, [140, 10, 25]]];
+    function color(T) {
+      T = clamp(T, 0, 32); let i = 0; while (i < STOPS.length - 2 && T > STOPS[i + 1][0]) i++;
+      const [a, ca] = STOPS[i], [b, cb] = STOPS[i + 1], m = (T - a) / (b - a);
+      return ca.map((c, j) => Math.round(lerp(c, cb[j], m)));
+    }
+
+    /* ---------- 육지 (단순한 모양) ---------- */
+    const LANDS = [
+      [[100, 60], [100, 10], [105, 8], [109, 12], [108, 21], [117, 23], [122, 30], [121, 40], [127, 38], [129, 35], [130, 42], [141, 50], [142, 60]],
+      [[130, 31], [141, 36], [142, 40], [141, 45], [139, 40], [132, 34]],
+      [[100, 2], [104, -5], [106, -6], [102, -2]], [[105, -6], [115, -8], [114, -9], [106, -7]],
+      [[109, 1], [118, 7], [119, 1], [116, -4], [110, -3]], [[119, 1], [125, 1], [122, -5], [120, -5]],
+      [[131, -1], [141, -3], [150, -6], [150, -10], [141, -9], [135, -4]],
+      [[113, -22], [114, -34], [130, -32], [138, -35], [146, -39], [150, -37], [153, -28], [153, -25], [146, -19], [142, -11], [136, -12], [130, -12], [122, -17]],
+      [[166, -46], [174, -41], [178, -38], [173, -35], [172, -41], [167, -46]],
+      [[200, 60], [218, 59], [224, 55], [235, 49], [236, 42], [243, 34], [250, 24], [255, 20], [265, 16], [272, 15], [277, 9], [280, 8], [282, 9],
+       [276, 14], [272, 18], [263, 21], [262, 26], [277, 30], [279, 25], [280, 27], [284, 35], [290, 42], [296, 45], [300, 45], [300, 60]],
+      [[282, 9], [279, 2], [281, 0], [279, -3], [281, -6], [285, -14], [289, -18], [290, -25], [288, -35], [287, -42], [285, -50], [288, -56],
+       [292, -55], [300, -50], [300, 11], [287, 11]],
+    ];
+
+    /* ---------- 상태 ---------- */
+    let t = 0, qfocus = null, probeLon = 230, P = { k: 0.5, w: 0.5, up: 0.55 }, builtKey = '';
+
+    /* ---------- 단계 ---------- */
+    const NORMAL = { ...DEFAULT, wind: 0.5, windShow: 1, tiltS: 0.5, tiltT: 0.5, surf: 0.03, deep: 0.6, up: 0.55, upShow: 1,
+      tempShow: 1, tempW: 0.5, atm: 1, press: 1, wx: 1, wxTag: 0, cw: warmU(0.5), fish: 0.55, ghost: 0 };
+    const STEPS = [
+      { chip: '평소', title: '평소 모습', set: {}, focus: [], g: null,
+        sim: '무역풍이 따뜻한 표층 해수를 서쪽으로 밀어서, 🔥 가장 따뜻한 물이 <b>서태평양</b>에 두껍게 쌓여 있어요.',
+        sec: '빨간 따뜻한 층이 <b>서쪽에서 두껍고 동쪽에서 얇아요.</b> 등온선이 동쪽으로 갈수록 위로 올라와요.',
+        map: '적도의 🔥 가장 따뜻한 곳이 <b>서태평양</b>에 있고, 동태평양 적도와 페루 앞바다는 <b>차가워요</b>(초록·노랑).' },
+      { chip: '무역풍 약화', title: '① 무역풍이 약해져요', set: { wind: 0.12, ghost: 1 }, focus: ['wind'], g: null,
+        sim: '무역풍이 평소보다 <b>약해졌어요.</b> 점선은 평소 모습이에요.',
+        sec: '<span class="same">아직 그대로예요. 바람이 바뀌어도 바다는 천천히 바뀌어요.</span>',
+        map: '<span class="same">아직 그대로예요.</span>' },
+      { chip: '수온약층', title: '② 따뜻한 해수가 동쪽으로 퍼지고, 수온약층이 평평해져요', set: { surf: -0.015, tiltS: 0.12, tiltT: 0.12, deep: 0.2 }, focus: ['surface', 'deep'], g: 'thermo',
+        sim: '따뜻한 표층 해수가 <b>동쪽으로 퍼지면서</b> 표층·심층 경계가 평평해져요.',
+        sec: '노란 부분(수온약층)을 보세요. <b>등온선이 평평해지고</b>, 동쪽의 따뜻한 층이 <b>두꺼워져요.</b>',
+        map: '<span class="same">표면 수온은 다음 단계에서 바뀌어요.</span>' },
+      { chip: '수온', title: '③ 용승이 약해지고 수온이 바뀌어요', set: { up: 0.17, tempW: 0.12, fish: 0.17 }, focus: ['east', 'westTop', 'eastTop'], g: 'warm28',
+        sim: '동쪽의 용승이 약해져 찬 물이 덜 올라와요. 🔥 가장 따뜻한 곳이 <b>동쪽으로</b> 옮겨 가요.',
+        sec: '진한 <b>28℃ 선이 동쪽으로 길게 늘어나요.</b> 동쪽 위쪽이 빨갛게 바뀌어요.',
+        map: '노란 테두리(28℃ 이상)가 <b>중앙 태평양까지 늘어나고</b>, 페루 앞바다의 찬 물이 줄어들어요.' },
+      { chip: '상승 기류', title: '④ 상승 기류가 🔥 위로 옮겨 가요', set: { cw: warmU(0.12), wxTag: 1 }, focus: ['sky'], g: 'hot',
+        sim: '상승 기류(저기압)와 비구름이 🔥 <b>가장 따뜻한 곳 위로</b> 옮겨 가요. 동쪽은 홍수, 서쪽은 가뭄.',
+        sec: '🔥 표시의 경도를 확인해 보세요. 시뮬레이션의 비구름과 <b>같은 곳</b>이에요.',
+        map: '지도의 🔥도 <b>같은 경도</b>에 있어요. 따뜻한 바다 위에서 공기가 올라가요.' },
+      { chip: '정리', title: '정리: 세 그림은 같은 이야기예요', set: {}, focus: [], g: null,
+        sim: '무역풍 약화 → 따뜻한 해수 동쪽으로 → 용승 약화 → 동태평양 수온 상승 → 상승 기류 이동',
+        sec: '수온약층이 <b>평평해지고</b>, 28℃ 선이 <b>동쪽으로</b> 늘어나요.',
+        map: '따뜻한 바다(🔥)가 <b>중앙~동태평양으로</b> 넓어져요.' },
+    ];
+    const STATES = []; STEPS.reduce((cur, st) => { const n = { ...cur, ...st.set }; STATES.push(n); return n; }, NORMAL);
+
+    /* ---------- 그래프 공통 ---------- */
+    function setup(cv, aspect, mobileAspect) {
+      const g = { cv, ctx: cv.getContext('2d'), aspect, mobileAspect, off: document.createElement('canvas'), W: 0, H: 0 };
+      g.resize = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        g.W = cv.clientWidth; g.H = Math.round(g.W * (g.W < 420 ? mobileAspect : aspect));
+        cv.style.height = g.H + 'px'; cv.width = Math.round(g.W * dpr); cv.height = Math.round(g.H * dpr);
+        g.ctx.setTransform(dpr, 0, 0, dpr, 0, 0); builtKey = '';
+      };
+      return g;
+    }
+    const fsz = (g, px) => Math.max(10, Math.round(px * Math.min(1, g.W / 520)));
+    function text(ctx, s, x, y, { size = 12, color = '#4a5675', align = 'center', bold = 600, bg } = {}) {
+      ctx.font = `${bold} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+      if (bg) {
+        const w = ctx.measureText(s).width + 8, h = size + 6, x0 = align === 'center' ? x - w / 2 : align === 'left' ? x - 4 : x - w + 4;
+        ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x0, y - h / 2, w, h, 5) : ctx.rect(x0, y - h / 2, w, h); ctx.fill();
+      }
+      ctx.fillStyle = color; ctx.fillText(s, x, y);
+    }
+    function pulseStroke(ctx) {
+      const a = 0.55 + 0.45 * Math.sin(t * 4);
+      ctx.setLineDash([9, 6]); ctx.lineDashOffset = -t * 25; ctx.lineWidth = 3.2; ctx.strokeStyle = `rgba(255,186,0,${a})`;
+    }
+    function hotLabel(ctx, g, x, y) {
+      text(ctx, '🔥 가장 따뜻한 곳', x, y, { size: fsz(g, 12), color: '#fff', bg: 'rgba(140,10,20,.88)', bold: 800 });
+      if (qfocus === 'hot') { ctx.save(); pulseStroke(ctx); ctx.beginPath(); ctx.ellipse(x, y, 74, 18, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+    }
+    function pin(ctx, g, x, y0, y1, tag) {
+      ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(24,35,63,.85)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); ctx.restore();
+      if (tag) text(ctx, tag, x, y1 - 12, { size: fsz(g, 12), color: '#fff', bg: 'rgba(24,35,63,.9)', bold: 800 });
+    }
+
+    /* ---------- 📈 수온 연직 단면 (140°E ~ 100°W) ---------- */
+    const S = setup($('cs'), 0.5, 0.75);
+    const SNX = 180, SNZ = 100, ZMAX = 500, SL0 = 140, SL1 = 260;
+    S.area = () => ({ x0: 44, y0: 14, x1: S.W - 44, y1: S.H - 24 });
+    S.X = (lon) => { const A = S.area(); return lerp(A.x0, A.x1, (lon - SL0) / (SL1 - SL0)); };
+    S.Y = (z) => { const A = S.area(); return lerp(A.y0, A.y1, z / ZMAX); };
+    function isoDepth(lon, L) {
+      if (secT(lon, 0, P) < L || secT(lon, ZMAX, P) > L) return null;
+      let a = 0, b = ZMAX; for (let i = 0; i < 22; i++) { const m = (a + b) / 2; if (secT(lon, m, P) > L) a = m; else b = m; } return (a + b) / 2;
+    }
+    function buildS() {
+      S.off.width = SNX; S.off.height = SNZ;
+      const oc = S.off.getContext('2d'), img = oc.createImageData(SNX, SNZ);
+      for (let j = 0; j < SNZ; j++) for (let i = 0; i < SNX; i++) {
+        const [r, g, b] = color(Math.floor(secT(lerp(SL0, SL1, i / (SNX - 1)), (j / (SNZ - 1)) * ZMAX, P)) + 0.5), k = (j * SNX + i) * 4;
+        img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = 255;
+      }
+      oc.putImageData(img, 0, 0);
+    }
+    const isoLine = (L) => { const pts = []; for (let i = 0; i <= 120; i++) { const lon = lerp(SL0, SL1, i / 120), z = isoDepth(lon, L); pts.push(z == null ? null : [S.X(lon), S.Y(z)]); } return pts; };
+    const strokePts = (ctx, pts) => { ctx.beginPath(); let pen = false; pts.forEach(p => { if (!p) { pen = false; return; } pen ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); pen = true; }); ctx.stroke(); };
+    let isoCache = {}, isoKey = null;
+    function drawS() {
+      const { ctx } = S, A = S.area();
+      ctx.clearRect(0, 0, S.W, S.H);
+      ctx.imageSmoothingEnabled = true; ctx.drawImage(S.off, A.x0, A.y0, A.x1 - A.x0, A.y1 - A.y0);
+      if (isoKey !== builtKey) { isoCache = {}; for (let L = 8; L <= 30; L++) isoCache[L] = isoLine(L); isoKey = builtKey; }
+      const iso = isoCache;
+      // 교과서처럼 1℃마다 가는 등온선, 주요 수온에는 숫자
+      for (let L = 8; L <= 30; L++) {
+        const pts = iso[L], main = [28, 24, 20, 14, 12, 10].includes(L);
+        ctx.setLineDash([]); ctx.strokeStyle = L === 28 ? 'rgba(60,0,0,.85)' : main ? 'rgba(30,40,60,.6)' : 'rgba(30,40,60,.22)';
+        ctx.lineWidth = L === 28 ? 2 : main ? 1.2 : 0.8;
+        strokePts(ctx, pts);
+      }
+      [28, 24, 20, 14, 12, 10].forEach(L => {
+        const lp = iso[L][Math.round({ 28: 0.07, 24: 0.42, 20: 0.6, 14: 0.3, 12: 0.5, 10: 0.42 }[L] * 120)];
+        if (lp) text(ctx, String(L), lp[0], lp[1], { size: fsz(S, 12), color: '#18233f', bg: 'rgba(255,255,255,.78)', bold: 800 });
+      });
+      // 용승: 동쪽에서 찬 물이 올라오는 모습
+      if (P.up > 0.08) {
+        const a = clamp(P.up / 0.55, 0, 1), ph = (t * 0.6) % 1;
+        ctx.save(); ctx.globalAlpha = 0.35 + 0.6 * a;
+        [236, 246, 256].forEach((lon, i) => {
+          const x = S.X(lon), zb = 190, zt = 12, f = (ph + i * 0.33) % 1, y = S.Y(lerp(zb, zt, f));
+          ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2 + 2 * a; ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(x, S.Y(zb)); ctx.lineTo(x, S.Y(zt) + 6); ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.moveTo(x, S.Y(zt)); ctx.lineTo(x - 6, S.Y(zt) + 10); ctx.lineTo(x + 6, S.Y(zt) + 10); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#8fe3ff'; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.restore();
+        text(ctx, P.up > 0.3 ? '↑ 용승' : '↑ 용승 약함', S.X(246), S.Y(215), { size: fsz(S, 12), color: '#0f4f78', bg: 'rgba(255,255,255,.9)', bold: 800 });
+      }
+      // 찾아보기·단계 강조
+      ctx.save(); pulseStroke(ctx);
+      if (qfocus === 'warm28') { ctx.lineWidth = 5; strokePts(ctx, iso[28]); }
+      if (qfocus === 'thermo') {
+        ctx.fillStyle = 'rgba(255,214,40,.42)'; ctx.beginPath();
+        for (let i = 0; i <= 120; i++) { const lon = lerp(SL0, SL1, i / 120); ctx[i ? 'lineTo' : 'moveTo'](S.X(lon), S.Y(isoDepth(lon, 24) ?? 0)); }
+        for (let i = 120; i >= 0; i--) { const lon = lerp(SL0, SL1, i / 120); ctx.lineTo(S.X(lon), S.Y(isoDepth(lon, 14) ?? ZMAX)); }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      if (qfocus === 'east') { ctx.beginPath(); ctx.rect(S.X(228), S.Y(4), S.X(259) - S.X(228), S.Y(170) - S.Y(4)); ctx.stroke(); }
+      ctx.restore();
+      if (qfocus === 'thermo') {
+        const mz = ((isoDepth(200, 24) ?? 0) + (isoDepth(200, 14) ?? 200)) / 2;
+        text(ctx, '수온약층', S.X(200), S.Y(mz), { size: fsz(S, 12), color: '#18233f', bg: 'rgba(255,230,120,.95)', bold: 800 });
+      }
+      // 축
+      ctx.strokeStyle = '#7c87a3'; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.strokeRect(A.x0, A.y0, A.x1 - A.x0, A.y1 - A.y0);
+      [[140, '140°E'], [160, '160°E'], [180, '180°'], [200, '160°W'], [220, '140°W'], [240, '120°W'], [260, '100°W']].forEach(([lon, s], i) => {
+        if (S.W < 520 && i % 2) return; text(ctx, s, S.X(lon), A.y1 + 12, { size: fsz(S, 11) });
+      });
+      [0, 100, 200, 300, 400, 500].forEach(z => text(ctx, String(z), A.x0 - 5, S.Y(z), { size: fsz(S, 11), align: 'right' }));
+      ctx.save(); ctx.translate(10, (A.y0 + A.y1) / 2); ctx.rotate(-Math.PI / 2); text(ctx, '깊이(m)', 0, 0, { size: fsz(S, 12), bold: 700 }); ctx.restore();
+      text(ctx, '▲ 해수면', A.x1, A.y0 - 7, { size: fsz(S, 11), align: 'right', bold: 700 });
+      // 색 막대
+      const cx = A.x1 + 8;
+      for (let i = 0; i < 64; i++) { const [r, g, b] = color(32 * (1 - i / 63)); ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fillRect(cx, lerp(A.y0 + 8, A.y1, i / 64), 9, (A.y1 - A.y0) / 64 + 1); }
+      [32, 24, 16, 8, 0].forEach(T => text(ctx, String(T), cx + 13, lerp(A.y0 + 8, A.y1, 1 - T / 32), { size: fsz(S, 10), align: 'left' }));
+      // 🔥, 📍
+      const hl = clamp(hottestLon(P), SL0 + 12, SL1 - 12);
+      hotLabel(ctx, S, S.X(hl), S.Y(18));
+      if (probeLon >= SL0 && probeLon <= SL1) pin(ctx, S, S.X(probeLon), A.y0, A.y1, '📍');
+    }
+
+    /* ---------- 🗺️ 표층 수온 분포 ---------- */
+    const M = setup($('cm'), 0.54, 0.7);
+    Object.assign(M, { lonL: 100, lonR: 300, latT: 60, latB: -60, nx: 200, ny: 120 });
+    M.area = () => ({ x0: 38, y0: 10, x1: M.W - 10, y1: M.H - 22 });
+    M.Pt = (lon, lat) => { const A = M.area(); return [lerp(A.x0, A.x1, (lon - M.lonL) / (M.lonR - M.lonL)), lerp(A.y0, A.y1, (M.latT - lat) / (M.latT - M.latB))]; };
+    function buildM() {
+      M.off.width = M.nx; M.off.height = M.ny;
+      const oc = M.off.getContext('2d'), img = oc.createImageData(M.nx, M.ny);
+      M.grid = new Float32Array(M.nx * M.ny);
+      for (let j = 0; j < M.ny; j++) for (let i = 0; i < M.nx; i++) {
+        const lon = lerp(M.lonL, M.lonR, (i + 0.5) / M.nx), lat = lerp(M.latT, M.latB, (j + 0.5) / M.ny);
+        const T = mapT(lat, lon, P); M.grid[j * M.nx + i] = T;
+        const [r, g, b] = color(Math.floor(T / 2) * 2 + 1), k = (j * M.nx + i) * 4;
+        img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = 255;
+      }
+      oc.putImageData(img, 0, 0);
+    }
+    function drawM() {
+      const { ctx } = M, A = M.area();
+      ctx.clearRect(0, 0, M.W, M.H);
+      ctx.save(); ctx.beginPath(); ctx.rect(A.x0, A.y0, A.x1 - A.x0, A.y1 - A.y0); ctx.clip();
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(M.off, A.x0, A.y0, A.x1 - A.x0, A.y1 - A.y0);
+      ctx.fillStyle = '#161a24';
+      LANDS.forEach(poly => { ctx.beginPath(); poly.forEach(([lo, la], i) => { const [x, y] = M.Pt(lo, la); ctx[i ? 'lineTo' : 'moveTo'](x, y); }); ctx.closePath(); ctx.fill(); });
+      // 적도 = 시뮬레이션·단면을 자른 선
+      const [ex0, ey] = M.Pt(LON_W, 0), [ex1] = M.Pt(LON_E, 0);
+      ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ex0, ey); ctx.lineTo(ex1, ey); ctx.stroke(); ctx.restore();
+      if (qfocus === 'warm28') {
+        const cw = (A.x1 - A.x0) / M.nx, ch = (A.y1 - A.y0) / M.ny, hot = (i, j) => i >= 0 && j >= 0 && i < M.nx && j < M.ny && M.grid[j * M.nx + i] >= 28;
+        ctx.save(); pulseStroke(ctx); ctx.setLineDash([]); ctx.lineWidth = 2.6; ctx.beginPath();
+        for (let j = 0; j < M.ny; j++) for (let i = 0; i < M.nx; i++) {
+          if (!hot(i, j)) continue;
+          const x = A.x0 + i * cw, y = A.y0 + j * ch;
+          if (!hot(i, j - 1)) { ctx.moveTo(x, y); ctx.lineTo(x + cw, y); }
+          if (!hot(i, j + 1)) { ctx.moveTo(x, y + ch); ctx.lineTo(x + cw, y + ch); }
+          if (!hot(i - 1, j)) { ctx.moveTo(x, y); ctx.lineTo(x, y + ch); }
+          if (!hot(i + 1, j)) { ctx.moveTo(x + cw, y); ctx.lineTo(x + cw, y + ch); }
+        }
+        ctx.stroke(); ctx.restore();
+      }
+      if (qfocus === 'east') { const [x0, y0] = M.Pt(250, 6), [x1, y1] = M.Pt(283, -14); ctx.save(); pulseStroke(ctx); ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.restore(); }
+      ctx.restore();
+      ctx.strokeStyle = '#7c87a3'; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.strokeRect(A.x0, A.y0, A.x1 - A.x0, A.y1 - A.y0);
+      [[120, '120°E'], [180, '180°'], [240, '120°W'], [300, '60°W']].forEach(([lo, s]) => text(ctx, s, clamp(M.Pt(lo, 0)[0], A.x0 + 16, A.x1 - 16), A.y1 + 11, { size: fsz(M, 11) }));
+      [[60, '60°N'], [30, '30°'], [0, '적도'], [-30, '30°'], [-60, '60°S']].forEach(([la, s]) => text(ctx, s, A.x0 - 4, M.Pt(M.lonL, la)[1], { size: fsz(M, 11), align: 'right', bold: la === 0 ? 800 : 600 }));
+      const [hx, hy] = M.Pt(hottestLon(P), 0);
+      hotLabel(ctx, M, clamp(hx, A.x0 + 66, A.x1 - 66), hy - 16);
+      const [px] = M.Pt(probeLon, 0);
+      pin(ctx, M, px, ey - 34, ey + 34, null);
+      ctx.fillStyle = '#18233f'; ctx.beginPath(); ctx.arc(px, ey, 5, 0, Math.PI * 2); ctx.fill();
+      text(ctx, '📍', px, ey - 44, { size: fsz(M, 13), color: '#fff', bg: 'rgba(24,35,63,.9)', bold: 800 });
+    }
+
+    /* ---------- 🌊 시뮬레이션 ---------- */
+    const scene = ElNino.create($('cv'), {
+      speed: 1.4, openEast: true, warmAt: warmU, split: 0.3,
+      sst: (u, w) => surfaceT(lonOf(u), w),
+      onFrame: (s) => { P = { k: s.tiltT, w: s.tempW, up: s.up }; },
+      overlay: ({ ctx, X, H, floorY }) => {   // 같은 경도에 📍 선
+        const su = suOf(probeLon); if (su < -0.02 || su > 1.02) return;
+        const x = X(clamp(su, 0, 1));
+        ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(24,35,63,.85)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x, H * 0.09); ctx.lineTo(x, floorY()); ctx.stroke(); ctx.restore();
+        text(ctx, '📍', x, H * 0.09, { size: 13, color: '#fff', bg: 'rgba(24,35,63,.9)', bold: 800 });
+      },
+    });
+    scene.sceneX = (clientX) => {   // 화면 위치 → 경도
+      const r = $('cv').getBoundingClientRect(), W = r.width, u = ((clientX - r.left) - W * 0.06) / (W * 0.94);
+      return lonOf(clamp(u, 0, 1));
+    };
+
+    /* ---------- 📍 끌기 ---------- */
+    const toLon = {
+      cv: (x) => scene.sceneX(x),
+      cs: (x) => { const r = $('cs').getBoundingClientRect(), A = S.area(); return lerp(SL0, SL1, clamp((x - r.left - A.x0) / (A.x1 - A.x0), 0, 1)); },
+      cm: (x) => { const r = $('cm').getBoundingClientRect(), A = M.area(); return clamp(lerp(M.lonL, M.lonR, (x - r.left - A.x0) / (A.x1 - A.x0)), LON_W, LON_E); },
+    };
+    Object.keys(toLon).forEach(id => {
+      const el = $(id); let down = false;
+      const set = (e) => { probeLon = clamp(toLon[id](e.clientX), LON_W, LON_E); };
+      el.addEventListener('pointerdown', (e) => { down = true; set(e); });
+      el.addEventListener('pointermove', (e) => { if (down) set(e); });
+      window.addEventListener('pointerup', () => { down = false; });
+    });
+    function updateRead() {
+      const T = surfaceT(probeLon, P.w), d20 = probeLon >= SL0 && probeLon <= SL1 ? isoDepth(probeLon, 20) : null;
+      $('read').innerHTML = `<b>${lonName(probeLon)}</b> · 표층 수온 약 <b>${T.toFixed(0)}℃</b>` +
+        (d20 != null ? ` · 20℃ 등온선 깊이 약 <b>${Math.round(d20 / 5) * 5} m</b>` : '');
+    }
+
+    /* ---------- 단계 이동 ---------- */
+    let idx = 0, playTimer = null;
+    function render() {
+      const st = STEPS[idx];
+      $('step-no').innerHTML = `<b>${idx + 1}</b> / ${STEPS.length}`;
+      $('step-title').textContent = st.title;
+      $('chain').innerHTML = STEPS.map((s, i) => `<li class="${i < idx ? 'done' : ''} ${i === idx ? 'now' : ''}"><button type="button" data-i="${i}">${s.chip}</button></li>`).join('');
+      $('prev').disabled = idx === 0; $('next').disabled = idx === STEPS.length - 1;
+      scene.focus(st.focus);
+      setQ(st.g);
+    }
+    function go(i, replay) {
+      if (replay || i !== idx + 1) scene.set(STATES[Math.max(0, i - 1)], true);
+      scene.set(STATES[i]); idx = i; render();
+    }
+    const stopPlay = () => { clearInterval(playTimer); playTimer = null; $('play').textContent = '▶ 처음부터 자동으로 보기'; };
+    $('next').addEventListener('click', () => { stopPlay(); if (idx < STEPS.length - 1) go(idx + 1); });
+    $('prev').addEventListener('click', () => { stopPlay(); if (idx > 0) go(idx - 1); });
+    $('replay').addEventListener('click', () => { stopPlay(); go(idx, true); });
+    $('chain').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { stopPlay(); go(Number(b.dataset.i)); } });
+    $('play').addEventListener('click', () => {
+      if (playTimer) return stopPlay();
+      scene.set(STATES[0], true); idx = 0; render();
+      $('play').textContent = '■ 멈추기';
+      playTimer = setInterval(() => { if (idx < STEPS.length - 1) go(idx + 1); else stopPlay(); }, 4500);
+    });
+
+    /* ---------- 단계마다 그래프에서 볼 곳 강조 ---------- */
+    function setQ(q) { qfocus = q; }
+
+    /* ---------- 그리기 ---------- */
+    function resizeAll() { S.resize(); M.resize(); }
+    window.addEventListener('resize', resizeAll);
+    resizeAll();
+    let prev = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - prev) / 1000); prev = now; t += dt;
+      const key = [P.k, P.w, P.up].map(v => v.toFixed(3)).join();
+      if (key !== builtKey) { buildS(); buildM(); builtKey = key; }
+      drawS(); drawM(); updateRead();
+      requestAnimationFrame(loop);
+    }
+    scene.set(STATES[0], true); render();
+    requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>엘니뇨, 우리나라는? · 재학쌤의 독한 지구과학 공부방</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .chain { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 4px; padding: 0; margin: 0 0 14px; }
+    .chain li { display: flex; align-items: center; gap: 4px; }
+    .chain li + li::before { content: '→'; color: var(--ink-3); font-weight: 700; margin-right: 2px; }
+    .chain button {
+      padding: 4px 11px; border-radius: 999px; font-size: 14px; font-weight: 700;
+      background: #fff; border: 1px solid var(--line); color: var(--ink-3); transition: all .25s; cursor: pointer;
+    }
+    .chain .done button { color: var(--ink); border-color: #b8c3d8; }
+    .chain .now button { background: var(--hl); border-color: #e2b53a; color: var(--ink); transform: scale(1.08); }
+    .chain button:hover { border-color: var(--ink-2); }
+
+    .learn { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+    .stage { padding: 12px; position: relative; }
+    .phase {
+      position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 2;
+      padding: 5px 16px; border-radius: 999px; font-weight: 800; font-size: 15px; color: #fff;
+      box-shadow: var(--shadow); transition: opacity .3s, background .3s; pointer-events: none; white-space: nowrap;
+    }
+    .phase.no { background: var(--no); } .phase.el { background: var(--el); } .phase.off { opacity: 0; }
+    .step { padding: 20px 22px; display: flex; flex-direction: column; }
+    .step-no { font-size: 13px; font-weight: 800; color: var(--ink-3); letter-spacing: .04em; }
+    .step-no b { color: var(--warm); }
+    .step h2 { margin: 2px 0 10px; font-size: 21px; letter-spacing: -0.01em; }
+    .step-body { font-size: 16px; color: var(--ink); flex: 1; }
+    .step-body p { margin: 0 0 10px; }
+    .step-body .why { background: #f5f7fb; border-radius: 12px; padding: 10px 14px; font-size: 15px; color: var(--ink-2); }
+    .step-body .key { background: #fff6dc; border-radius: 12px; padding: 10px 14px; font-weight: 700; }
+    .step-body .mini { font-size: 14px; margin-bottom: 10px; }
+    .step-body .exam { background: #fff; border: 2px solid #e2b53a; border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; line-height: 1.8; font-size: 15px; }
+    .step-body .year { border: 2px solid var(--el); background: #fdeeea; border-radius: 12px; padding: 10px 14px; margin: 0 0 10px; font-size: 15px; }
+    .step-body .year b.t { color: var(--el); font-size: 16px; }
+    .step-body a { color: var(--el); font-weight: 800; }
+    .step-nav { margin-top: 14px; display: grid; grid-template-columns: 1fr auto 1.3fr; gap: 8px; }
+    .step-nav button {
+      border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 12px 10px;
+      font-weight: 800; font-size: 16px; color: var(--ink); cursor: pointer;
+    }
+    .step-nav button:disabled { opacity: .35; cursor: default; }
+    .step-nav .primary { background: var(--el); border-color: var(--el); color: #fff; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 4px 0; font-size: 13px; color: var(--ink-2); }
+    .legend i { display: inline-block; width: 22px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+    @media (max-width: 900px) {
+      .learn { grid-template-columns: 1fr; }
+      .step { padding: 16px; }
+      .chain button { font-size: 13px; padding: 3px 9px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="../../#/s/sim">← 공부방으로</a>
+    <nav class="pages">
+      <a href="./">① 차근차근 이해하기</a>
+      <a href="graphs.html">② 그래프로 확인하기</a>
+      <a href="lab.html">③ 비교하기</a>
+      <a href="korea.html" class="on">④ 우리나라는?</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>엘니뇨 때 <span class="hl">우리나라는 어떻게 될까요?</span></h1>
+      <p>이번에는 하늘에서 내려다본 동아시아 지도예요. 「다음」을 누르며 엘니뇨가 우리나라 겨울을 어떻게 바꾸는지 따라가 보세요.</p>
+    </section>
+
+    <ol class="chain" id="chain"></ol>
+
+    <div class="learn">
+      <section class="card stage">
+        <div class="phase off" id="phase" aria-live="polite"></div>
+        <canvas id="cv" role="img" aria-label="동아시아와 서태평양 지도 위에 바람과 기압을 나타낸 그림"></canvas>
+        <div class="legend">
+          <span><i style="background:#5b8def"></i>차고 건조한 바람</span>
+          <span><i style="background:#f08a3c"></i>따뜻하고 습한 바람</span>
+          <span><i style="background:#9a6fd6"></i>고기압에서 퍼져 나가는 바람</span>
+        </div>
+      </section>
+      <section class="card step" aria-live="polite">
+        <div class="step-no" id="step-no"></div>
+        <h2 id="step-title"></h2>
+        <div class="step-body" id="step-body"></div>
+        <div class="step-nav">
+          <button type="button" id="prev">◀ 이전</button>
+          <button type="button" id="replay" title="이 단계 다시 보기">↺</button>
+          <button type="button" id="next" class="primary">다음 ▶</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+  (() => {
+    const $ = (id) => document.getElementById(id);
+    const cv = $('cv'), g = cv.getContext('2d');
+
+    /* ---------- 지도: 경도 100°E~165°E, 위도 4°S~50°N (직접 그린 단순한 해안선) ---------- */
+    const LON0 = 100, LON1 = 165, LAT0 = -4, LAT1 = 50, KX = 0.87; // KX: 중위도에서 경도 1°가 짧아지는 비율
+    const ASPECT = ((LON1 - LON0) * KX) / (LAT1 - LAT0);
+    let W = 0, H = 0, DPR = 1;
+    const X = (lon) => (lon - LON0) / (LON1 - LON0) * W;
+    const Y = (lat) => (LAT1 - lat) / (LAT1 - LAT0) * H;
+    const S = () => W / 640; // 글자·선 크기 기준
+
+    const LAND = {
+      asia: [[95,60],[141.5,60],[141,53],[140.5,50.5],[140.2,48.5],[138.5,46.6],[136.6,44.6],[135,43.3],[133,42.7],[131.8,43],[130.7,42.4],
+        // 한반도
+        [129.8,41],[128.4,40],[127.5,39.4],[128.4,38.5],[129.3,37.2],[129.5,35.8],[129.1,35.1],[128.3,34.9],[127.5,34.6],[126.3,34.4],[126.4,35.3],[126.7,36.1],[126.4,36.8],[126.7,37.5],[126,37.8],[125.2,37.8],[125.4,38.6],[124.7,39.6],[124.3,40],
+        // 중국 해안
+        [123.2,39.7],[121.2,38.8],[122,40.2],[121,40.8],[119.5,39.8],[118,39.1],[117.7,38.4],[118.9,37.4],[120.7,37.8],[122.5,37.3],[120.3,36],[119.2,34.9],[120.4,33.6],[120.9,32.1],[121.9,30.9],[121.6,29.8],[120.6,28],[119.6,26],[118.2,24.6],[116.2,23],[113.6,22.3],[111.2,21.5],[110.3,20.3],[109.8,21.5],[108.2,21.6],
+        // 베트남·인도차이나·말레이반도
+        [106.6,20.4],[105.8,18.9],[106.6,17.4],[108.8,15.3],[109.3,13],[109.1,11.4],[106.8,10.3],[104.8,8.6],[104.9,10.3],[103.5,10.6],[102.4,12.2],[100.9,13.4],[100,12.6],[99.4,10.4],[100.3,7.2],[101.3,6.8],[102.3,6.1],[103.4,4.5],[103.4,2.6],[104.2,1.4],[103.4,1.3],[101.3,2.8],[100.3,4.5],[99,6],[95,6]],
+      hainan: [[108.6,19.2],[109.5,18.2],[110.5,18.7],[111,19.7],[110.6,20.1],[109.6,20],[108.7,19.6]],
+      taiwan: [[120.1,23],[120.7,22],[121.5,22.9],[122,25],[121.5,25.3],[120.7,24.5]],
+      jeju: [[126.2,33.4],[126.6,33.2],[127,33.4],[126.6,33.6]],
+      kyushu: [[129.7,33.2],[130.2,31.3],[131.1,31.4],[131.9,33],[131,33.9],[130,33.8]],
+      shikoku: [[132.5,33.3],[133,32.7],[134.7,33.8],[134,34.4],[132.8,34]],
+      honshu: [[131,34.3],[132.5,34.3],[134.5,34.7],[135.2,34.3],[135.8,33.5],[136.8,34.3],[137.5,34.6],[138.8,34.6],[139.8,34.9],[140.8,35.7],[140.6,36.8],[141,38.3],[141.5,38.4],[142,39.5],[141.5,41.4],[140.3,41.1],[140,40],[139.8,39],[138.8,37.8],[137.3,36.8],[136.7,37.3],[136,35.7],[134,35.5],[132.6,35.4],[131.5,34.6]],
+      hokkaido: [[140,41.5],[141.2,41.8],[143.3,42],[145.5,43.3],[144.5,44],[141.8,45.4],[141.6,44.2],[140.3,43.2]],
+      sakhalin: [[142,46],[143.4,46.8],[143,49],[143.2,51.5],[142.5,51.5],[142,50],[141.8,48]],
+      luzon: [[120.6,18.5],[122.3,18.4],[122.2,16.5],[121.6,15.8],[121.7,14.3],[122.7,14],[124.1,12.8],[123.6,12.6],[122.6,13.4],[121,13.7],[120.6,14.4],[120,14.8],[119.8,16.3],[120.4,16.5]],
+      mindanao: [[122,6.9],[123.4,7.6],[124.4,6.2],[125.6,5.6],[126.6,6.3],[126.3,8.6],[125.5,9.8],[124.5,8.6],[123.5,8.6],[122.8,8]],
+      samar: [[124.3,12.5],[125.7,11.2],[125,10.1],[124.3,11.2]],
+      panay: [[122,11.8],[123.1,11.3],[122.5,10.5],[121.9,10.6]],
+      negros: [[123,10.9],[123.6,10],[123.2,9.1],[122.6,9.6]],
+      palawan: [[117.2,8.4],[119.8,11.4],[119.5,10.6],[117.6,8.2]],
+      borneo: [[109,1.5],[110,1.7],[111.5,2.6],[113,3.2],[115,5],[116,6],[117.3,6.9],[118.5,5.2],[119,4.7],[118,4.3],[117.7,3.2],[118,1],[117.5,0],[116.9,-1.3],[116.5,-3.5],[114.6,-4.1],[113,-3.2],[111.7,-3],[110.2,-2.9],[110.1,-1.5],[109,-0.5]],
+      sumatra: [[95,6],[97.5,5.2],[100.3,2.5],[101.5,1.8],[103.5,-0.5],[104.6,-2.4],[106,-3.2],[105.8,-6],[100,-6],[95,-1]],
+      sulawesi: [[119.5,-5.5],[120.4,-5.5],[120.3,-2.9],[121.1,-2.7],[121.9,-4.7],[122.9,-4.5],[121.4,-1.9],[123.3,-1],[121.6,-0.8],[120.3,0.5],[123.2,0.9],[125,1.5],[124.4,0.4],[120.9,0.2],[119.8,-0.2],[119.3,-1.5],[118.8,-2.8]],
+      halmahera: [[127.5,1.9],[128.6,1.4],[128.2,0.4],[128.9,-0.8],[127.9,-0.5],[127.6,0.8]],
+      newguinea: [[131,-1.2],[132.5,-0.4],[134.1,-0.9],[134.3,-2.6],[135.4,-3.4],[137.5,-1.6],[140.7,-2.5],[144.5,-3.9],[146,-5.4],[147.7,-6.4],[147,-8],[131,-8]],
+    };
+    const KOREA = LAND.asia.slice(10, 30); // 한반도 부분만 (색칠용)
+
+    /* ---------- 단계별 그림 값 ---------- */
+    // sib: 시베리아에서 오는 찬 북서풍, warmPool: 서태평양 따뜻한 바다(1) ~ 평소보다 차가움(-1), cloud: 서태평양 비구름,
+    // high: 필리핀 부근 고기압, sink: 하강 기류 표시, spread: 고기압에서 퍼지는 바람, flow: 우리나라로 오는 따뜻·습한 바람,
+    // kr: 우리나라 기온(-1 추움 ~ 1 따뜻), rain: 비, snow: 눈, dry: '건조' 표시
+    const BASE = { sib: 0, warmPool: 0, cloud: 0, high: 0, sink: 0, spread: 0, flow: 0, kr: 0, rain: 0, snow: 0, dry: 0, toCP: 0, labels: 1 };
+    const cur = { ...BASE }, tgt = { ...BASE };
+
+    const CHAIN = ['평소 겨울', '서태평양 수온↓', '필리핀 부근 고기압', '바람이 퍼져요', '따뜻·습한 바람', '우리나라 겨울'];
+    const STEPS = [
+      { chain: -1, focus: ['korea', 'phil'], set: {}, title: '지도 살펴보기', tag: '',
+        body: `<p>①~③에서는 적도를 <b>옆에서 자른 단면</b>을 봤지요? 이번에는 <b>하늘에서 내려다본 지도</b>예요.</p>
+               <p>위쪽에 <b>우리나라</b>가 있고, 아래쪽에 <b>필리핀</b>과 <b>서태평양</b>이 있어요. 점선은 <b>적도</b>예요.</p>
+               <p class="why">엘니뇨는 적도 태평양에서 일어나지만, 그 영향은 멀리 떨어진 우리나라까지 전해져요. 어떻게 전해지는지 따라가 봐요.</p>` },
+      { chain: 0, focus: ['siberia', 'korea'], set: { sib: 1, warmPool: 1, cloud: 1, kr: -1, snow: 0.35, dry: 1 }, title: '① 평소 우리나라의 겨울', tag: 'no',
+        body: `<p>겨울에는 대륙의 <b>시베리아 고기압</b>에서 <b class="down">차갑고 건조한 북서 계절풍</b>이 불어 와요.</p>
+               <p>그래서 우리나라의 겨울은 보통 <b>춥고 건조해요.</b></p>
+               <p class="why">아래쪽 <b>서태평양</b>(필리핀·인도네시아 부근)은 평소에 바다가 아주 따뜻해서 <b>상승 기류</b>가 생기고 비구름이 많아요. ①에서 배운 그대로예요.</p>` },
+      { chain: 1, focus: ['wpac'], set: { warmPool: -1, cloud: 0, toCP: 1 }, title: '② 엘니뇨: 서태평양 수온이 낮아져요', tag: 'el',
+        body: `<p>엘니뇨가 되면 따뜻한 바닷물이 <b>중앙~동태평양 쪽으로</b> 옮겨 가요.</p>
+               <p>그래서 서태평양은 <b class="down">평소보다 수온이 낮아져요.</b> 상승 기류가 약해지고 비구름도 <b>동쪽으로 옮겨 가요.</b></p>
+               <p class="why">「② 그래프로 확인하기」에서 따뜻한 곳(🔥)이 동쪽으로 옮겨 간 것과 같은 이야기예요.</p>` },
+      { chain: 2, focus: ['high'], set: { high: 1, sink: 1 }, title: '③ 필리핀 부근에 고기압이 발달해요', tag: 'el',
+        body: `<p>상승 기류가 사라진 서태평양에서는 오히려 공기가 위에서 아래로 내려와요. 이것이 <b>하강 기류</b>예요.</p>
+               <p>공기가 내려와 쌓이는 곳은 지표의 기압이 높아져요. 그래서 <b>필리핀 부근(필리핀해)에 고기압</b>이 발달해요.</p>
+               <p class="why">「③ 비교하기」에서 엘니뇨 때 <b>서태평양이 고기압</b>이 된 것, 기억나지요? 바로 그 고기압이에요.</p>` },
+      { chain: 3, focus: ['high'], set: { spread: 1 }, title: '④ 고기압에서 바람이 퍼져 나가요', tag: 'el',
+        body: `<p>고기압의 중심에서는 공기가 <b>바깥쪽으로 퍼져 나가요.</b></p>
+               <p>북반구의 고기압에서는 바람이 <b>시계 방향</b>으로 돌면서 불어 나가요. 보라색 화살표를 따라가 보세요.</p>
+               <p class="why">그래서 고기압의 <b>서쪽 가장자리</b>에서는 바람이 <b>남쪽에서 북쪽으로</b> 불게 돼요. 이게 다음 단계의 열쇠예요!</p>` },
+      { chain: 4, focus: ['flow', 'korea'], set: { flow: 1, sib: 0.4, dry: 0 }, title: '⑤ 따뜻하고 습한 바람이 우리나라로 와요', tag: 'el',
+        body: `<p>고기압의 서쪽 가장자리를 따라 <b>남서쪽에서 바람</b>이 불어 올라와요. 필리핀 쪽에서 우리나라 쪽으로 오는 바람이에요.</p>
+               <p>이 공기는 <b>따뜻한 열대 바다 위</b>를 지나왔기 때문에 <b class="up">따뜻하고 수증기가 많아요.</b></p>
+               <p class="why">남쪽에서 따뜻한 공기가 밀고 올라오니, 북쪽에서 내려오는 <b>찬 북서 계절풍은 평소보다 약해지는</b> 경향이 있어요.</p>` },
+      { chain: 5, focus: ['korea'], set: { kr: 1, rain: 1, snow: 0.25 }, title: '⑥ 우리나라는 따뜻하고 습한 겨울', tag: 'el',
+        body: `<table class="mini">
+                 <thead><tr><th></th><th>평소 겨울</th><th>엘니뇨 겨울</th></tr></thead>
+                 <tbody>
+                   <tr><th>기온</th><td>춥다</td><td class="up"><b>평소보다 높다</b></td></tr>
+                   <tr><th>습도</th><td>건조하다</td><td class="up"><b>평소보다 습하다</b></td></tr>
+                   <tr><th>강수량</th><td>적다</td><td class="up"><b>많아진다</b></td></tr>
+                   <tr><th>내리는 것</th><td>눈</td><td><b>비</b>가 많아진다</td></tr>
+                 </tbody>
+               </table>
+               <p>수증기가 많으니 <b>눈·비가 많이 내릴 수 있어요.</b> 그런데 기온이 높아서 <b>눈보다 비로 내리는 경우</b>가 많아져요.</p>
+               <div class="year"><b class="t">❄️→🌧 올해(2026년) 겨울은?</b><br>
+                 올해는 아주 강한 엘니뇨, 이른바 <b>슈퍼 엘니뇨</b>가 나타났어요. 그래서 이번 겨울은 <b>평소보다 따뜻하고</b>, 눈·비, 특히 <b>비가 자주 내릴 가능성</b>이 높아요.<br>
+                 <span style="font-size:14px;color:var(--ink-2)">단, 이건 <b>그렇게 될 가능성이 높다</b>는 뜻이에요. 북쪽의 찬 공기가 갑자기 내려오면 짧고 강한 <b>한파나 폭설</b>이 올 수도 있어요.</span></div>` },
+    ];
+
+    /* ---------- 그리기 도구 ---------- */
+    const poly = (pts) => { g.beginPath(); pts.forEach(([lo, la], i) => (i ? g.lineTo(X(lo), Y(la)) : g.moveTo(X(lo), Y(la)))); g.closePath(); };
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const mix = (c1, c2, t) => `rgb(${c1.map((v, i) => Math.round(lerp(v, c2[i], t))).join(',')})`;
+    function label(text, lon, lat, { size = 15, color = '#18233f', bg = 'rgba(255,255,255,.85)', align = 'center', bold = 800 } = {}) {
+      const s = S(); g.font = `${bold} ${size * s}px Pretendard Variable, Pretendard, Malgun Gothic, sans-serif`;
+      const w = g.measureText(text).width, h = size * s * 1.4;
+      let x = X(lon), y = Y(lat);
+      if (align === 'left') x += w / 2; if (align === 'right') x -= w / 2;
+      if (bg) { g.fillStyle = bg; g.beginPath(); g.roundRect(x - w / 2 - 6 * s, y - h / 2, w + 12 * s, h, h / 2); g.fill(); }
+      g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + 1 * s);
+    }
+    function arrowHead(x, y, ang, size, color) {
+      g.save(); g.translate(x, y); g.rotate(ang); g.fillStyle = color;
+      g.beginPath(); g.moveTo(size, 0); g.lineTo(-size * 0.7, size * 0.6); g.lineTo(-size * 0.7, -size * 0.6); g.closePath(); g.fill(); g.restore();
+    }
+    // 위도·경도 곡선을 따라 굵은 화살표
+    function pathArrow(pts, color, width, alpha) {
+      if (alpha <= 0.01) return;
+      const s = S(); g.save(); g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = width * s; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); pts.forEach(([lo, la], i) => (i ? g.lineTo(X(lo), Y(la)) : g.moveTo(X(lo), Y(la)))); g.stroke();
+      const [a, b] = [pts[pts.length - 2], pts[pts.length - 1]];
+      arrowHead(X(b[0]), Y(b[1]), Math.atan2(Y(b[1]) - Y(a[1]), X(b[0]) - X(a[0])), width * 1.9 * s, color);
+      g.restore();
+    }
+    // 매끄러운 곡선 위의 점 (Catmull-Rom)
+    function curve(pts, t) {
+      const n = pts.length - 1, u = clamp(t, 0, 0.9999) * n, i = Math.floor(u), f = u - i;
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(n, i + 2)];
+      const c = (k) => 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * f + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * f * f + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * f * f * f);
+      return [c(0), c(1)];
+    }
+    const curvePts = (pts, a = 0, b = 1, n = 40) => Array.from({ length: n + 1 }, (_, i) => curve(pts, lerp(a, b, i / n)));
+
+    /* ---------- 바람 경로 ---------- */
+    const SIB_H = [106, 45.5];          // 시베리아 고기압 (그림에서는 지도 왼쪽 위 끝)
+    const SIB_PATHS = [
+      [[107, 45], [116, 42], [124, 39], [130, 35.5], [137, 31]],
+      [[106, 43], [113, 38.5], [120, 34], [126, 30], [132, 26]],
+      [[109, 47], [119, 45.5], [128, 42], [135, 38.5], [142, 35]],
+    ];
+    const HC = [133, 17];               // 필리핀 부근(필리핀해) 고기압 중심
+    const FLOW = [[140, 9.5], [129, 9.5], [122.5, 13], [120.3, 19], [121.6, 25], [124.3, 30.5], [127.3, 35], [128.6, 38]];
+    const FLOW2 = [[138, 12], [130, 12.5], [125, 16.5], [123.8, 22], [126.5, 28], [130.5, 32.5], [134, 35]];
+
+    // 고기압 주변 바람 입자 (시계 방향 + 바깥쪽)
+    const parts = Array.from({ length: 70 }, () => newPart());
+    function newPart() {
+      const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 3;
+      return { lo: HC[0] + Math.cos(a) * r / KX * 1.3, la: HC[1] + Math.sin(a) * r, age: 0, life: 140 + Math.random() * 120, trail: [] };
+    }
+    function stepPart(p, dt) {
+      const dx = (p.lo - HC[0]) * KX / 1.3, dy = p.la - HC[1], r = Math.hypot(dx, dy) || 0.001;
+      const tx = dy / r, ty = -dx / r;          // 시계 방향 (북쪽이 위)
+      const rx = dx / r, ry = dy / r;           // 바깥쪽
+      const v = 0.075 * dt;
+      p.lo += (tx * 0.85 + rx * 0.5) * v / KX * 1.3; p.la += (ty * 0.85 + ry * 0.5) * v;
+      p.trail.push([p.lo, p.la]); if (p.trail.length > 14) p.trail.shift();
+      p.age += dt;
+      if (p.age > p.life || r > 17) Object.assign(p, newPart());
+    }
+    // 경로를 따라 흐르는 점들
+    const flowDots = Array.from({ length: 34 }, (_, i) => ({ t: i / 34, off: (Math.random() - 0.5) * 2, path: i % 3 === 2 ? 1 : 0 }));
+    const sibDots = Array.from({ length: 30 }, (_, i) => ({ t: i / 30, path: i % 3 }));
+    const rainDrops = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), snow: Math.random() }));
+
+    /* ---------- 강조(노란 점선 상자) ---------- */
+    const FOCUS = {
+      korea: [123.3, 32.6, 131.3, 43.2], phil: [116.5, 4.5, 127.5, 19.5], siberia: [100, 34, 132, 50],
+      wpac: [112, -4, 165, 13], high: [118, 4, 150, 30], flow: [117, 7, 132, 39],
+    };
+    let focusKeys = [];
+
+    /* ---------- 한 장면 그리기 ---------- */
+    let tick = 0;
+    function draw(dt) {
+      const s = S();
+      tick += dt;
+      // 바다
+      const sea = g.createLinearGradient(0, 0, 0, H);
+      sea.addColorStop(0, '#cfe0f5'); sea.addColorStop(1, '#bcd6f2');
+      g.fillStyle = sea; g.fillRect(0, 0, W, H);
+
+      // 서태평양 바다 수온 (따뜻: 주황, 평소보다 차가움: 파랑)
+      const wp = cur.warmPool;
+      if (Math.abs(wp) > 0.01) {
+        const cx = X(138), cy = Y(4), rx = X(165) - X(112), ry = Y(-4) - Y(14);
+        const grd = g.createRadialGradient(cx, cy, 0, cx, cy, rx * 0.62);
+        const col = wp > 0 ? '240,120,70' : '60,110,220';
+        grd.addColorStop(0, `rgba(${col},${0.42 * Math.abs(wp)})`); grd.addColorStop(1, `rgba(${col},0)`);
+        g.save(); g.translate(cx, cy); g.scale(1, ry / rx * 1.6); g.translate(-cx, -cy);
+        g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, rx * 0.62, 0, Math.PI * 2); g.fill(); g.restore();
+        label(wp > 0 ? '🌡 따뜻한 바다' : '🌡 평소보다 수온 ↓', 148, 7.5, { size: 13, color: wp > 0 ? '#b23d1f' : '#2449a8', bg: `rgba(255,255,255,${0.8 * Math.abs(wp)})` });
+      }
+
+      // 적도
+      g.save(); g.setLineDash([6 * s, 6 * s]); g.strokeStyle = 'rgba(24,35,63,.35)'; g.lineWidth = 1.2 * s;
+      g.beginPath(); g.moveTo(0, Y(0)); g.lineTo(W, Y(0)); g.stroke(); g.restore();
+      label('적도 0°', 162, 0, { size: 11, color: '#4a5675', bg: 'rgba(255,255,255,.7)', bold: 700 });
+
+      // 땅
+      g.fillStyle = '#ece6d6'; g.strokeStyle = '#b9ae92'; g.lineWidth = 1 * s;
+      Object.values(LAND).forEach(p => { poly(p); g.fill(); g.stroke(); });
+      // 우리나라 색: 추움(파랑) ~ 따뜻(주황)
+      const k = cur.kr;
+      const krCol = k < 0 ? mix([236, 230, 214], [150, 185, 240], -k) : mix([236, 230, 214], [246, 150, 90], k);
+      g.fillStyle = krCol; g.strokeStyle = '#7a6f55'; g.lineWidth = 1.6 * s;
+      poly(KOREA); g.fill(); g.stroke(); poly(LAND.jeju); g.fill(); g.stroke();
+
+      // 시베리아 고기압과 찬 북서 계절풍
+      if (cur.sib > 0.01) {
+        SIB_PATHS.forEach(p => pathArrow(curvePts(p, 0.06, 1), '#5b8def', 5, 0.32 * cur.sib));
+        g.save(); g.globalAlpha = cur.sib;
+        sibDots.forEach(d => {
+          d.t = (d.t + dt * 0.0022) % 1;
+          const [lo, la] = curve(SIB_PATHS[d.path], d.t);
+          g.fillStyle = '#3f6fd8'; g.beginPath(); g.arc(X(lo), Y(la), 3 * s, 0, Math.PI * 2); g.fill();
+        });
+        g.restore();
+        hMark(SIB_H[0], SIB_H[1], '#2449a8', cur.sib, '시베리아 고기압', 'top');
+      }
+
+      // 서태평양 비구름 (평소)
+      if (cur.cloud > 0.01) {
+        [[118, 3], [128, 6], [140, 2], [151, 5], [124, -1.5]].forEach(([lo, la], i) => cloud(X(lo), Y(la), (22 + (i % 2) * 5) * s, cur.cloud));
+        label('☁ 상승 기류 · 비가 많아요', 134, 11, { size: 12, color: '#4a5675', bg: `rgba(255,255,255,${0.8 * cur.cloud})`, bold: 700 });
+      }
+      if (cur.toCP > 0.01) {
+        g.save(); g.globalAlpha = cur.toCP;
+        const bx = X(165) - 8 * s, by = Y(2.5);
+        cloud(bx - 20 * s, by, 18 * s, 0.8);
+        g.restore();
+        pathArrow([[149, 2.5], [161, 2.5]], '#e8553e', 3.5, cur.toCP * 0.9);
+        label('비구름은 중앙 태평양 쪽으로 →', 152, -2.2, { size: 11, color: '#b23d1f', bg: `rgba(255,255,255,${0.85 * cur.toCP})`, bold: 700 });
+      }
+
+      // 필리핀 부근 고기압: 하강 기류 → 바깥으로 퍼지는 바람
+      if (cur.spread > 0.01) {
+        g.save(); g.globalAlpha = cur.spread; g.lineCap = 'round';
+        parts.forEach(p => {
+          stepPart(p, dt);
+          if (p.trail.length < 2) return;
+          const fade = Math.min(1, p.age / 30) * Math.min(1, (p.life - p.age) / 40);
+          g.strokeStyle = `rgba(154,111,214,${0.75 * fade})`; g.lineWidth = 2.2 * s;
+          g.beginPath(); p.trail.forEach(([lo, la], i) => (i ? g.lineTo(X(lo), Y(la)) : g.moveTo(X(lo), Y(la)))); g.stroke();
+          const [a, b] = p.trail.slice(-2);
+          arrowHead(X(b[0]), Y(b[1]), Math.atan2(Y(b[1]) - Y(a[1]), X(b[0]) - X(a[0])), 4 * s, `rgba(154,111,214,${0.9 * fade})`);
+        });
+        g.restore();
+        // 시계 방향 큰 화살표
+        const ring = Array.from({ length: 31 }, (_, i) => { const a = -0.3 + i / 30 * 4.4; return [HC[0] + Math.cos(-a) * 11 / KX, HC[1] + Math.sin(-a) * 8.5]; });
+        pathArrow(ring, '#9a6fd6', 3.5, 0.55 * cur.spread);
+      }
+      if (cur.sink > 0.01) {
+        // 하강 기류: 위에서 내려오는 공기를 안쪽으로 줄어드는 고리로 표시
+        g.save();
+        for (let i = 0; i < 3; i++) {
+          const ph = ((tick * 0.006 + i / 3) % 1);
+          const r = (1 - ph) * 46 * s;
+          g.strokeStyle = `rgba(154,111,214,${0.55 * ph * cur.sink})`; g.lineWidth = 2.5 * s;
+          g.beginPath(); g.ellipse(X(HC[0]), Y(HC[1]), r * 1.25, r, 0, 0, Math.PI * 2); g.stroke();
+        }
+        g.restore();
+        label('⬇ 하강 기류', HC[0] + 0.2, HC[1] - 5.2, { size: 12, color: '#6b3fb0', bg: `rgba(255,255,255,${0.85 * cur.sink})`, bold: 800 });
+      }
+      if (cur.high > 0.01) hMark(HC[0], HC[1], '#6b3fb0', cur.high, '고기압', 'right');
+
+      // 우리나라로 들어오는 따뜻하고 습한 바람
+      if (cur.flow > 0.01) {
+        const reach = clamp(cur.flow * 1.15, 0, 1);
+        pathArrow(curvePts(FLOW, 0, reach * 0.995), '#f08a3c', 9, 0.4);
+        pathArrow(curvePts(FLOW2, 0, reach * 0.995), '#f08a3c', 6, 0.3);
+        g.save();
+        flowDots.forEach(d => {
+          d.t = (d.t + dt * 0.0026) % 1; if (d.t > reach) return;
+          const [lo, la] = curve(d.path ? FLOW2 : FLOW, d.t);
+          const x = X(lo) + d.off * 5 * s, y = Y(la);
+          g.globalAlpha = Math.min(1, d.t * 6) * cur.flow;
+          drop(x, y, 4.2 * s, '#e36d1d');
+        });
+        g.restore();
+        label('💧 따뜻하고 습한 공기', 117.5, 27, { size: 12.5, color: '#b5531a', bg: `rgba(255,255,255,${0.88 * cur.flow})` });
+      }
+
+      // 우리나라 날씨
+      const kx0 = X(124.5), kx1 = X(130.5), ky0 = Y(41.5), ky1 = Y(33.6);
+      if (cur.rain > 0.01 || cur.snow > 0.01) {
+        rainDrops.forEach(d => {
+          d.y += dt * (d.snow < cur.snow ? 0.004 : 0.012); if (d.y > 1) { d.y = 0; d.x = Math.random(); }
+          const x = lerp(kx0, kx1, d.x), y = lerp(ky0, ky1, d.y);
+          if (d.snow < cur.snow) { g.fillStyle = `rgba(255,255,255,${0.95 * Math.max(cur.snow, 0.3)})`; g.strokeStyle = 'rgba(90,120,170,.6)'; g.lineWidth = 0.8 * s; g.beginPath(); g.arc(x, y, 2.6 * s, 0, Math.PI * 2); g.fill(); g.stroke(); }
+          else if (cur.rain > 0.01) { g.strokeStyle = `rgba(40,90,190,${0.75 * cur.rain})`; g.lineWidth = 1.6 * s; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 2 * s, y + 8 * s); g.stroke(); }
+        });
+      }
+      if (cur.labels > 0.01) {
+        // 우리나라 이름표 (동해 쪽에 두고 선으로 연결)
+        g.strokeStyle = '#18233f'; g.lineWidth = 1.2 * s; g.beginPath(); g.moveTo(X(128.6), Y(37)); g.lineTo(X(133), Y(40.2)); g.stroke();
+        label('우리나라', 135.2, 40.6, { size: 15, color: '#fff', bg: '#18233f' });
+        if (cur.kr < -0.3) label(cur.dry > 0.5 ? '❄ 춥고 건조' : '❄ 추움', 135.2, 37.9, { size: 12.5, color: '#2449a8', bg: 'rgba(255,255,255,.9)' });
+        if (cur.kr > 0.3) label('🌡 따뜻 · 💧 습함 · 🌧 비', 137, 37.9, { size: 12.5, color: '#b23d1f', bg: 'rgba(255,255,255,.92)' });
+        label('필리핀', 121.6, 3.4, { size: 13, color: '#18233f', bg: 'rgba(255,255,255,.8)' });
+        label('중국', 112, 31, { size: 13, color: '#6b6250', bg: null });
+        label('일본', 139.6, 33.4, { size: 13, color: '#6b6250', bg: null });
+        label('서태평양', 153, 22, { size: 14, color: '#2b4a7a', bg: null });
+      }
+
+      // 노란 점선 강조 상자
+      focusKeys.forEach(kf => {
+        const [a, b, c, d] = FOCUS[kf]; if (!a && a !== 0) return;
+        const pulse = 0.6 + 0.4 * Math.sin(tick * 0.08);
+        g.save(); g.setLineDash([9 * s, 6 * s]); g.lineDashOffset = -tick * 0.4; g.strokeStyle = `rgba(226,181,58,${pulse})`; g.lineWidth = 3 * s;
+        g.beginPath(); g.roundRect(X(a), Y(d), X(c) - X(a), Y(b) - Y(d), 14 * s); g.stroke(); g.restore();
+      });
+    }
+    function hMark(lo, la, color, a, name, where) {
+      const s = S(), x = X(lo), y = Y(la), r = 19 * s;
+      g.save(); g.globalAlpha = a;
+      g.fillStyle = '#fff'; g.strokeStyle = color; g.lineWidth = 3 * s;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = color; g.font = `900 ${20 * s}px Pretendard Variable, Malgun Gothic, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('고', x, y + 1 * s);
+      g.restore();
+      if (where === 'top') label(name, lo + 6.5, la + 2.4, { size: 12, color, bg: `rgba(255,255,255,${0.85 * a})` });
+      else label(name, lo + 5.2, la + 0.1, { size: 13, color, bg: `rgba(255,255,255,${0.85 * a})`, align: 'left' });
+    }
+    function cloud(x, y, r, a) {
+      g.save(); g.globalAlpha = a * 0.95; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(120,135,165,.55)'; g.lineWidth = 1;
+      g.beginPath();
+      g.arc(x - r * 0.55, y + r * 0.1, r * 0.45, 0, Math.PI * 2); g.arc(x, y - r * 0.15, r * 0.6, 0, Math.PI * 2); g.arc(x + r * 0.6, y + r * 0.1, r * 0.42, 0, Math.PI * 2);
+      g.fill(); g.restore();
+    }
+    function drop(x, y, r, color) {
+      g.fillStyle = color; g.beginPath(); g.moveTo(x, y - r * 1.6);
+      g.bezierCurveTo(x + r, y - r * 0.3, x + r, y + r, x, y + r); g.bezierCurveTo(x - r, y + r, x - r, y - r * 0.3, x, y - r * 1.6); g.fill();
+    }
+
+    /* ---------- 크기·애니메이션 ---------- */
+    function resize() {
+      DPR = Math.min(2, window.devicePixelRatio || 1);
+      const w = cv.clientWidth; W = w; H = w / ASPECT;
+      cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cv.style.height = H + 'px';
+      g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+    window.addEventListener('resize', resize); resize();
+    let last = performance.now();
+    function frame(now) {
+      const dt = Math.min(3, (now - last) / 16.7); last = now;
+      for (const k in tgt) cur[k] += (tgt[k] - cur[k]) * Math.min(1, 0.035 * dt);
+      draw(dt);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    /* ---------- 단계 이동 ---------- */
+    const STATES = []; { let s = { ...BASE }; STEPS.forEach(st => STATES.push(s = { ...s, ...st.set })); }
+    let idx = 0;
+    const setState = (st, instant) => { Object.assign(tgt, st); if (instant) Object.assign(cur, st); };
+    function render() {
+      const st = STEPS[idx], lastI = STEPS.length - 1;
+      $('step-no').innerHTML = `<b>${idx + 1}</b> / ${STEPS.length}`;
+      $('step-title').textContent = st.title;
+      $('step-body').innerHTML = st.body;
+      $('chain').innerHTML = CHAIN.map((c, i) => `<li class="${i < st.chain ? 'done' : ''} ${i === st.chain ? 'now' : ''}"><button type="button" data-c="${i}">${c}</button></li>`).join('');
+      $('prev').disabled = idx === 0;
+      $('next').textContent = idx < lastI ? '다음 ▶' : '처음부터 ↺';
+      const p = $('phase'); p.textContent = st.tag === 'el' ? '엘니뇨 때 겨울' : st.tag === 'no' ? '평소 겨울' : ''; p.className = 'phase ' + (st.tag || 'off');
+      focusKeys = st.focus;
+    }
+    function go(i, replay) {
+      if (replay || i !== idx + 1) setState(STATES[Math.max(0, i - 1)], true);
+      if (i === 0) setState(STATES[0], true);
+      idx = i; setState(STATES[i]); render();
+    }
+    $('next').onclick = () => (idx < STEPS.length - 1 ? go(idx + 1) : go(0));
+    $('prev').onclick = () => idx > 0 && go(idx - 1);
+    $('replay').onclick = () => go(idx, true);
+    $('chain').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) go(STEPS.findIndex(st => st.chain === Number(b.dataset.c))); };
+    document.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') $('next').click(); if (e.key === 'ArrowLeft') $('prev').click(); });
+    go(0);
+  })();
+  </script>
+</body>
+</html>

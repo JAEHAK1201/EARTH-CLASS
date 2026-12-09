@@ -20,6 +20,7 @@
     .presets { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 12px; }
     .presets button { border: 3px solid var(--line); background: #fff; border-radius: 16px; padding: 18px 10px; cursor: pointer; font-weight: 900; font-size: 24px; color: var(--ink-2); }
     .hint { margin: 0; font-size: 14px; color: var(--ink-3); }
+    .next-page { display: block; margin-top: 14px; text-align: center; padding: 12px; border-radius: 12px; background: var(--el); color: #fff; font-weight: 800; text-decoration: none; }
     .presets button.on[data-k="el"] { border-color: var(--el); color: var(--el); background: #fdeeea; }
     .presets button.on[data-k="no"] { border-color: var(--no); color: var(--no); background: #eef1f7; }
     .presets button.on[data-k="la"] { border-color: var(--la); color: var(--la); background: #e6edfc; }
@@ -45,6 +46,7 @@
       <a href="./">① 차근차근 이해하기</a>
       <a href="graphs.html">② 그래프로 확인하기</a>
       <a href="lab.html" class="on">③ 비교하기</a>
+      <a href="korea.html">④ 우리나라는?</a>
     </nav>
   </header>
 
@@ -72,6 +74,7 @@
           <button type="button" data-k="la" data-w="0.88">라니냐</button>
         </div>
         <p class="hint">버튼을 번갈아 눌러 그림과 관측 결과가 어떻게 바뀌는지 비교해 보세요.</p>
+        <a class="next-page" href="korea.html">엘니뇨 때 우리나라는? ④로 ▶</a>
       </section>
 
       <section class="card readout">

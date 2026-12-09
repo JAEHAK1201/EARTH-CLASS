@@ -7,7 +7,7 @@ const Store = (() => {
   const KEY = 'esr-data-v1';
 
   const ELNINO = { id: 'sim-elnino', section: 'sim', icon: '🌊', title: '엘니뇨 탐구실', unit: '대기와 해양', subjects: ['통합과학'],
-    desc: '무역풍부터 표층·심층 해수, 용승, 수온, 기압, 강수량까지 평소와 엘니뇨 때의 변화를 단계별로 따라가고, 교과서 수온 그래프로 확인하고, 평소·엘니뇨·라니냐를 비교해 봅니다.', url: 'sims/el-nino/' };
+    desc: '무역풍부터 표층·심층 해수, 용승, 수온, 기압, 강수량까지 평소와 엘니뇨 때의 변화를 단계별로 따라가고, 교과서 수온 그래프로 확인하고, 평소·엘니뇨·라니냐를 비교하고, 엘니뇨 때 우리나라 겨울이 어떻게 바뀌는지 알아봅니다.', url: 'sims/el-nino/' };
 
   const QNA_SEC = { id: 'qna', name: '질문방', icon: '💬', kind: 'qna' };
 

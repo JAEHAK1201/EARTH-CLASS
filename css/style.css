@@ -459,3 +459,28 @@ details.qa[open] summary { border-bottom: 1px dashed var(--line); }
   .qa-img, .qa-add { width: 92px; height: 92px; }
   .qa-meta .btn { margin-left: 0; }
 }
+
+/* ---------- 수업자료 학습지 올리기 ---------- */
+.drop-card { flex-direction: column; gap: 6px; text-decoration: none; color: var(--material); border-color: #e3b98f; }
+.drop-card small { font-weight: 500; font-size: 13px; color: var(--ink-3); }
+.drop-card:hover, .drop-card.drag-over { background: var(--material-soft); border-color: var(--material); }
+.drop-zone {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 34px 16px; text-align: center; cursor: pointer;
+  border: 2px dashed #e3b98f; border-radius: 16px; background: #fffaf4; color: var(--ink-2); transition: background .15s, border-color .15s;
+}
+.drop-zone b { font-size: 18px; color: var(--ink); }
+.drop-zone span { font-size: 14px; }
+.drop-zone .dz-big { font-size: 40px; line-height: 1; margin-bottom: 4px; }
+.drop-zone:hover, .drop-zone.drag-over { background: var(--material-soft); border-color: var(--material); }
+.drop-zone.drag-over { border-style: solid; }
+.mat-drafts { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.mat-row { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); --c-soft: var(--material-soft); }
+.mat-row.draft { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #fff; }
+.mat-row.draft.up { opacity: .6; }
+.mat-row .card-icon { flex: 0 0 auto; }
+.mat-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mat-main .mini-input { width: 100%; font-size: 14px; }
+.mat-main .mat-title { font-size: 16px; font-weight: 700; }
+.mat-main .tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.mat-tools { display: flex; gap: 6px; flex: 0 0 auto; }
+@media (max-width: 640px) { .mat-row { flex-wrap: wrap; } .mat-tools { width: 100%; justify-content: flex-end; } }

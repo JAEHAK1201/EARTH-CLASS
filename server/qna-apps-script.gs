@@ -15,6 +15,9 @@ const LIMITS = { title: 80, body: 3000, answer: 5000, images: 3, imageChars: 350
 const BOARD_COLS = ['id', 'title', 'grade', 'order', 'createdAt'];
 const Q_COLS = ['id', 'boardId', 'createdAt', 'sid', 'name', 'title', 'body', 'images', 'code',
                 'answer', 'answerImages', 'answeredAt', 'public'];
+// 수업자료 학습지 (PDF는 드라이브 '수업자료 학습지' 폴더, 목록은 'materials' 탭)
+const MAT_COLS = ['id', 'title', 'unit', 'subjects', 'desc', 'icon', 'fileId', 'size', 'order', 'createdAt'];
+const MAT_MAX_CHARS = 28000000; // PDF 약 20MB (base64 글자 수)
 
 /* ---------- 들어오는 요청 ---------- */
 function doPost(e) {
@@ -90,6 +93,24 @@ function readImage(id) {
   const b = DriveApp.getFileById(id).getBlob();
   return `data:${b.getContentType()};base64,${Utilities.base64Encode(b.getBytes())}`;
 }
+function matFolder() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('MAT_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* 지워졌으면 새로 만듦 */ } }
+  const f = DriveApp.createFolder('수업자료 학습지');
+  props.setProperty('MAT_FOLDER_ID', f.getId());
+  return f;
+}
+const matList = () => rows('materials', MAT_COLS).sort((a, b) => Number(a.order) - Number(b.order));
+const matView = (m) => ({ id: m.id, title: m.title, unit: m.unit, subjects: ids(m.subjects), desc: m.desc, icon: m.icon,
+  size: Number(m.size) || 0, createdAt: Number(m.createdAt) || 0 });
+function matFields(obj, src) {
+  obj.title = str(src.title, 80) || '학습지';
+  obj.unit = str(src.unit, 30);
+  obj.subjects = (Array.isArray(src.subjects) ? src.subjects : []).map(s => str(s, 30).replace(/,/g, ' ')).filter(Boolean).join(',');
+  obj.desc = str(src.desc, 300);
+  obj.icon = str(src.icon, 8);
+}
 function trashImages(list) { list.forEach(id => { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* 이미 없음 */ } }); }
 
 /* ---------- 학생에게 보내는 모양 (학번·이름 없음) ---------- */
@@ -160,8 +181,65 @@ const ACTIONS = {
     return readImage(id);
   },
 
+  /* ----- 수업자료 학습지 ----- */
+  materials() { return matList().map(matView); },
+  materialFile(req) {
+    const m = matList().find(x => x.id === req.id);
+    if (!m) throw new Error('학습지를 찾을 수 없어요');
+    const b = DriveApp.getFileById(m.fileId).getBlob();
+    return Object.assign(matView(m), { data: Utilities.base64Encode(b.getBytes()) });
+  },
+
   /* ----- 관리자 ----- */
   adminCheck() { return true; },
+
+  // 학습지 올리기: data = PDF 파일 내용(base64). 새 학습지는 맨 앞에 붙어요.
+  adminMaterialAdd(req) {
+    const data = String(req.data || '');
+    if (!data) throw new Error('파일이 비어 있어요');
+    if (data.length > MAT_MAX_CHARS) throw new Error('파일이 너무 커요 (20MB까지)');
+    const bytes = Utilities.base64Decode(data);
+    if (String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== '%PDF') throw new Error('PDF 파일만 올릴 수 있어요');
+    return withLock(() => {
+      const list = matList();
+      const obj = { id: uid(), createdAt: now(), size: String(bytes.length),
+        order: String(list.length ? Math.min.apply(null, list.map(x => Number(x.order) || 0)) - 1 : 0) };
+      matFields(obj, req.material || {});
+      obj.fileId = matFolder().createFile(Utilities.newBlob(bytes, 'application/pdf', obj.title + '.pdf')).getId();
+      writeRow('materials', MAT_COLS, obj);
+      return matView(obj);
+    });
+  },
+  adminMaterialSave(req) {
+    return withLock(() => {
+      const src = req.material || {};
+      const m = matList().find(x => x.id === src.id);
+      if (!m) throw new Error('학습지를 찾을 수 없어요');
+      matFields(m, src);
+      writeRow('materials', MAT_COLS, m);
+      try { DriveApp.getFileById(m.fileId).setName(m.title + '.pdf'); } catch (e) { /* 이름 바꾸기 실패는 무시 */ }
+      return matView(m);
+    });
+  },
+  adminMaterialMove(req) {
+    return withLock(() => {
+      const list = matList();
+      const i = list.findIndex(x => x.id === req.id), j = i + (req.dir < 0 ? -1 : 1);
+      if (i < 0 || j < 0 || j >= list.length) return false;
+      [list[i], list[j]] = [list[j], list[i]];
+      list.forEach((x, k) => { x.order = String(k + 1); writeRow('materials', MAT_COLS, x); });
+      return true;
+    });
+  },
+  adminMaterialDelete(req) {
+    return withLock(() => {
+      const m = matList().find(x => x.id === req.id);
+      if (!m) return true;
+      trashImages([m.fileId]); // 드라이브 휴지통으로 (30일 동안 되살릴 수 있어요)
+      sheet('materials', MAT_COLS).deleteRow(m._row);
+      return true;
+    });
+  },
 
   adminBoardSave(req) {
     return withLock(() => {
@@ -250,6 +328,8 @@ function makeCode() {
 function setup() {
   sheet('boards', BOARD_COLS);
   sheet('questions', Q_COLS);
+  sheet('materials', MAT_COLS);
   folder();
+  matFolder();
   Logger.log('준비 완료! 이제 [배포 → 새 배포]를 눌러 웹 앱으로 배포하세요.');
 }

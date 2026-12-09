@@ -1,5 +1,5 @@
 /*
- * 질문방 서버 연결
+ * 질문방·수업자료 서버 연결 (같은 구글 Apps Script를 함께 씁니다)
  *
  * QNA_URL: 구글 Apps Script를 '웹 앱'으로 배포하고 받은 주소(https://script.google.com/macros/s/…/exec)를 넣어요.
  * 비어 있으면 학생 화면에 「준비 중」으로 보여요. (내 컴퓨터 미리보기에서는 시험용 가짜 서버로 동작해요)
@@ -8,7 +8,9 @@ const QNA_URL = 'https://script.google.com/macros/s/AKfycbyOBIcsPWBTXoObljNWFn9q
 
 const QnaAPI = (() => {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  const mode = QNA_URL ? 'server' : local ? 'mock' : 'off';
+  // 내 컴퓨터에서 localStorage 'esr-mock' = '1' 이면 실제 서버 대신 가짜 서버로 시험해요.
+  const forceMock = local && localStorage.getItem('esr-mock') === '1';
+  const mode = forceMock ? 'mock' : QNA_URL ? 'server' : local ? 'mock' : 'off';
 
   async function remote(action, data) {
     const res = await fetch(QNA_URL, {
@@ -34,6 +36,9 @@ const QnaAPI = (() => {
     answer: q.answer, answerImages: q.answerImages.length, answeredAt: q.answeredAt, public: q.public });
   const adm = (q) => ({ ...pub(q), sid: q.sid, name: q.name, code: q.code });
   const fail = (msg, auth) => { const e = new Error(msg); if (auth) e.auth = true; throw e; };
+  const matView = (m) => ({ id: m.id, title: m.title, unit: m.unit, subjects: m.subjects, desc: m.desc, icon: m.icon, size: m.size, createdAt: m.createdAt });
+  const matFields = (s = {}) => ({ title: String(s.title || '').trim().slice(0, 80) || '학습지', unit: s.unit || '',
+    subjects: Array.isArray(s.subjects) ? s.subjects : [], desc: String(s.desc || '').trim().slice(0, 300), icon: s.icon || '' });
   const putImgs = (d, list) => (list || []).map(src => { const id = mid(); d.images[id] = src; return id; });
 
   async function mock(action, r) {
@@ -93,9 +98,31 @@ const QnaAPI = (() => {
         q.public = !!r.public; out = adm(q); break;
       }
       case 'adminDelete': d.questions = d.questions.filter(q => q.id !== r.qid); out = true; break;
+      // 수업자료 학습지 (가짜 서버: PDF도 이 브라우저에 저장하므로 작은 파일만 돼요)
+      case 'materials': out = (d.materials || []).map(matView); break;
+      case 'materialFile': {
+        const m = (d.materials || []).find(x => x.id === r.id) || fail('학습지를 찾을 수 없어요');
+        out = { ...matView(m), data: d.files[m.id] }; break;
+      }
+      case 'adminMaterialAdd': {
+        if (!/^JVBERi/.test(r.data || '')) fail('PDF 파일만 올릴 수 있어요'); // base64로 "%PDF"
+        d.materials = d.materials || []; d.files = d.files || {};
+        const m = { id: mid(), createdAt: Date.now(), size: Math.round((r.data.length * 3) / 4), ...matFields(r.material) };
+        d.materials.unshift(m); d.files[m.id] = r.data; out = matView(m); break;
+      }
+      case 'adminMaterialSave': {
+        const m = (d.materials || []).find(x => x.id === r.material.id) || fail('학습지를 찾을 수 없어요');
+        Object.assign(m, matFields(r.material)); out = matView(m); break;
+      }
+      case 'adminMaterialMove': {
+        const L = d.materials || [], i = L.findIndex(x => x.id === r.id), j = i + (r.dir < 0 ? -1 : 1);
+        if (i >= 0 && j >= 0 && j < L.length) [L[i], L[j]] = [L[j], L[i]];
+        out = true; break;
+      }
+      case 'adminMaterialDelete': d.materials = (d.materials || []).filter(x => x.id !== r.id); delete (d.files || {})[r.id]; out = true; break;
       default: fail('알 수 없는 요청이에요');
     }
-    msave(d);
+    try { msave(d); } catch (e) { fail('미리보기(가짜 서버)에는 큰 파일을 저장할 수 없어요. 실제 서버에서는 20MB까지 돼요.'); }
     return JSON.parse(JSON.stringify(out));
   }
 

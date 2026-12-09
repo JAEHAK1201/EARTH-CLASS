@@ -197,6 +197,7 @@
       <span class="ab-mode">${ed ? '✏️ 편집 모드' : '👀 학생 화면'}</span>
       <button type="button" class="ab-btn ab-main" id="ab-toggle">${ed ? '👀 학생처럼 보기' : '✏️ 다시 편집하기'}</button>
       <a class="ab-btn" href="#/admin/results">📊<span> 결과</span></a>
+      <a class="ab-btn" href="#/admin/materials">📂<span> 학습지</span></a>
       <a class="ab-btn" href="#/admin/qna">💬<span> 질문</span></a>
       <a class="ab-btn" href="#/admin/settings">⚙️<span> 설정</span></a>
       <button type="button" class="ab-btn" id="ab-logout">로그아웃</button>`;
@@ -284,10 +285,15 @@
         && (filter.unit === '전체' || i.unit === filter.unit)
         && (filter.subject === '전체' || (i.subjects || []).includes(filter.subject))
         && (!q || (i.title + ' ' + i.desc).toLowerCase().includes(q)));
-      const cards = list.map(i => (ed ? editCardHTML(i, sec) : cardHTML(i, sec))).join('');
-      const add = ed ? `<button type="button" class="card add-card" data-ct="add">＋ 새 ${esc(KIND_LABEL[sec.kind])} 카드</button>` : '';
+      // 학습지 카드(materials/list.js)는 화면에서 고치지 않고 파일로 관리합니다.
+      const cards = list.map(i => (ed && !i.fixed ? editCardHTML(i, sec) : cardHTML(i, sec))).join('');
+      const add = !ed ? '' : sec.id === 'material'
+        ? `<a class="card add-card drop-card" href="#/admin/materials" id="drop-card">📂 학습지 올리기<small>PDF를 여기에 끌어다 놓아도 돼요</small></a>`
+        : `<button type="button" class="card add-card" data-ct="add">＋ 새 ${esc(KIND_LABEL[sec.kind])} 카드</button>`;
       $('#grid').innerHTML = (cards || add) ? cards + add
         : `<div class="empty" style="grid-column:1/-1">${items.some(i => i.section === sec.id) ? '조건에 맞는 항목이 없어요.' : '아직 올라온 항목이 없어요.'}</div>`;
+      const dc = $('#drop-card');
+      if (dc) dropTarget(dc, (files) => { pendingUpload = files; location.hash = '#/admin/materials'; });
     };
     drawGrid();
 
@@ -306,7 +312,8 @@
     if (sec.kind === 'quiz') {
       href = `#/quiz/${i.id}`; foot = `문제 풀기 · ${(i.questions || []).length}문항`;
     } else if (i.url) {
-      href = i.url; ext = /^https?:\/\//i.test(i.url); // 공부방 안의 페이지는 같은 탭, 바깥 사이트는 새 탭 foot = sec.kind === 'file' ? '자료 열기' : '시뮬레이션 열기';
+      href = i.url; ext = /^https?:\/\//i.test(i.url); // 공부방 안의 페이지는 같은 탭, 바깥 사이트는 새 탭
+      foot = i.fixed ? '학습지 보기 · 저장하기' : sec.kind === 'file' ? '자료 열기' : '시뮬레이션 열기';
     } else {
       foot = '준비 중';
     }
@@ -821,7 +828,7 @@
    * ===================================================== */
   function drawAdmin(tab) {
     if (!isAdmin()) return renderLogin();
-    const tabs = { results: '📊 학생 결과', qna: '💬 질문방', settings: '⚙️ 설정' };
+    const tabs = { results: '📊 학생 결과', materials: '📂 학습지', qna: '💬 질문방', settings: '⚙️ 설정' };
     app.innerHTML = `
       <div class="page-head"><h2>관리자</h2><a class="btn small" href="#/">← 사이트로 돌아가기</a></div>
       <div class="admin-tabs">${Object.entries(tabs).map(([k, v]) =>
@@ -829,6 +836,7 @@
       <div id="admin-body"></div>`;
     if (tab === 'settings') return adminSettings();
     if (tab === 'qna') return adminQna($('#admin-body'));
+    if (tab === 'materials') return adminMaterials($('#admin-body'));
     return adminResults();
   }
 
@@ -1153,6 +1161,225 @@
     if ($('#forget-missing')) $('#forget-missing').onclick = () => { setCodes(myCodes().filter(c => !missing.some(m => m.code === c.code))); qnaMine(body); };
   }
 
+  /* =====================================================
+   * 수업자료 학습지: 관리자 화면에서 PDF를 끌어다 놓아 올립니다.
+   * 파일은 선생님 구글 드라이브, 목록은 구글 시트에 저장돼요. (질문방과 같은 서버)
+   * ===================================================== */
+  let pendingUpload = null; // 첫 화면 「학습지 올리기」 카드에 놓은 파일
+  const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB');
+
+  // 파일을 끌어다 놓을 수 있는 칸으로 만들기
+  function dropTarget(el, onFiles) {
+    let depth = 0;
+    el.addEventListener('dragenter', (e) => { e.preventDefault(); depth++; el.classList.add('drag-over'); });
+    el.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    el.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; el.classList.remove('drag-over'); } });
+    el.addEventListener('drop', (e) => {
+      e.preventDefault(); depth = 0; el.classList.remove('drag-over');
+      const files = [...(e.dataTransfer.files || [])]; if (files.length) onFiles(files);
+    });
+  }
+
+  // 서버에서 학습지 목록 받기 → 첫 화면 카드에 반영
+  async function loadServerMaterials() {
+    if (QnaAPI.mode === 'off') return;
+    try { Store.setServerMaterials(await QnaAPI.call('materials')); }
+    catch (e) { return; } // 서버가 아직 학습지 기능을 모르면(새 버전 배포 전) 조용히 넘어감
+    items = await Store.getItems();
+    const onHome = !location.hash || location.hash === '#/' || location.hash.startsWith('#/s/');
+    if (onHome && !app.querySelector('.is-editing')) rerender();
+  }
+
+  // 질문방·학습지가 함께 쓰는 서버 관리자 비밀번호 (구글 Apps Script 코드에 적은 것)
+  const SERVER_PWK = 'esr-qna-pw';
+  function serverLogin(body, title, onOk) {
+    body.innerHTML = `
+      <form class="panel narrow" id="slogin" style="max-width:420px;margin:0">
+        <h3 style="margin-top:0">${esc(title)}</h3>
+        <div class="field"><input class="input" type="password" id="spw" autocomplete="current-password" autofocus></div>
+        ${QnaAPI.mode === 'mock' ? `<p class="edit-hint">지금은 내 컴퓨터의 시험용 서버예요. 비밀번호: ${QnaAPI.mockPassword}</p>` : '<p class="edit-hint">구글 Apps Script 코드 맨 위에 적은 비밀번호예요. (질문방과 같아요)</p>'}
+        <button class="btn primary" style="width:100%">들어가기</button>
+      </form>`;
+    $('#slogin').onsubmit = async (e) => {
+      e.preventDefault();
+      const v = $('#spw').value;
+      try { await QnaAPI.call('adminCheck', { pw: v }); sessionStorage.setItem(SERVER_PWK, v); onOk(); }
+      catch (err) { toast(err.auth ? '비밀번호가 맞지 않아요' : (err.message || '서버에 연결하지 못했어요')); $('#spw').select(); }
+    };
+  }
+
+  async function adminMaterials(body) {
+    if (QnaAPI.mode === 'off') {
+      body.innerHTML = `<div class="panel"><h3 style="margin-top:0">서버가 아직 연결되지 않았어요</h3>
+        <p>구글 Apps Script를 배포한 뒤, 받은 주소를 <code>js/qna-api.js</code>의 <code>QNA_URL</code>에 넣으면 연결돼요.</p></div>`;
+      return;
+    }
+    const pw = sessionStorage.getItem(SERVER_PWK);
+    if (!pw) return serverLogin(body, '학습지 관리자 비밀번호', () => adminMaterials(body));
+    const A = async (action, data = {}) => {
+      try { return await QnaAPI.call(action, { ...data, pw }); }
+      catch (err) { if (err.auth) { sessionStorage.removeItem(SERVER_PWK); adminMaterials(body); } throw err; }
+    };
+
+    let list;
+    body.innerHTML = '<div class="empty">불러오는 중…</div>';
+    try { list = await QnaAPI.call('materials'); }
+    catch (err) {
+      body.innerHTML = `<div class="panel"><h3 style="margin-top:0">학습지 목록을 불러오지 못했어요</h3>
+        <p>${esc(err.message || '')}</p>
+        <p class="edit-hint">‘알 수 없는 요청이에요’가 나오면, 구글 Apps Script에 새 서버 코드(server/qna-apps-script.gs)를 붙여 넣고 [배포 → 배포 관리 → 새 버전]으로 다시 배포해 주세요.</p></div>`;
+      return;
+    }
+    const syncHome = async () => { Store.setServerMaterials(list); items = await Store.getItems(); };
+    await syncHome();
+    let drafts = []; // 올리기 전 파일들: { file, title, unit, subjects, desc, icon, state, error }
+
+    const subjToggles = (sel, attr) => config.subjects.map(s =>
+      `<button type="button" class="tag tag-toggle ${sel.includes(s) ? 'on' : ''}" ${attr} data-s="${esc(s)}">${esc(s)}</button>`).join('');
+    const unitSelect = (v, attr) => `<select class="mini-select" ${attr}><option value="">단원 없음</option>${config.units.map(u => `<option ${u === v ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>`;
+
+    const draw = () => {
+      body.innerHTML = `
+        <div class="panel">
+          <h3 style="margin-top:0">📂 학습지 올리기</h3>
+          <label class="drop-zone" id="dz">
+            <input type="file" id="dz-input" accept="application/pdf,.pdf,.hwp,.hwpx,.doc,.docx,.ppt,.pptx" multiple hidden>
+            <span class="dz-big">📄</span>
+            <b>PDF 파일을 여기에 끌어다 놓으세요</b>
+            <span>또는 눌러서 파일 고르기 · 여러 개도 한 번에 돼요 · 20MB까지</span>
+          </label>
+          <p class="edit-hint">한글(HWP)·워드·PPT 파일은 그 프로그램에서 <b>[파일 → PDF로 저장]</b>한 뒤 올려 주세요.</p>
+          ${drafts.length ? `<div class="mat-drafts">${drafts.map((d, k) => `
+            <div class="mat-row draft ${d.state}" data-k="${k}">
+              <button type="button" class="card-icon icon-edit" data-df="icon" title="아이콘 바꾸기">${esc(d.icon || '📄')}</button>
+              <div class="mat-main">
+                <input class="mini-input mat-title" data-df="title" value="${esc(d.title)}" placeholder="제목" maxlength="80">
+                <input class="mini-input" data-df="desc" value="${esc(d.desc)}" placeholder="설명 (예: 1차시 활동지)" maxlength="300">
+                <div class="tags">${unitSelect(d.unit, 'data-df="unit"')}${subjToggles(d.subjects, 'data-df="subj"')}</div>
+                <div class="edit-hint">📎 ${esc(d.file.name)} · ${fmtSize(d.file.size)}${d.state === 'up' ? ' · ⏳ 올리는 중…' : ''}${d.error ? ` · <b style="color:var(--danger)">${esc(d.error)}</b>` : ''}</div>
+              </div>
+              <button type="button" class="btn small" data-df="rm" title="빼기" ${d.state === 'up' ? 'disabled' : ''}>✕</button>
+            </div>`).join('')}</div>
+            <div class="modal-actions" style="margin-top:12px">
+              <button type="button" class="btn" id="dz-cancel">모두 취소</button>
+              <button type="button" class="btn primary" id="dz-upload">⬆️ ${drafts.length}개 올리기</button>
+            </div>` : ''}
+        </div>
+        <div class="panel">
+          <div class="qa-admin-top"><h3 style="margin:0">📚 올린 학습지 <span class="edit-hint">${list.length}개</span></h3><span style="flex:1"></span>
+            <button type="button" class="btn small" id="mlogout">로그아웃</button></div>
+          <p class="edit-hint">학생 화면 「수업자료」 맨 앞에 이 순서대로 나와요. 고친 내용은 칸을 벗어나면 바로 저장돼요.</p>
+          ${list.length ? list.map((m, n) => `
+            <div class="mat-row" data-mid="${esc(m.id)}">
+              <button type="button" class="card-icon icon-edit" data-mf="icon" title="아이콘 바꾸기">${esc(m.icon || '📄')}</button>
+              <div class="mat-main">
+                <input class="mini-input mat-title" data-mf="title" value="${esc(m.title)}" maxlength="80">
+                <input class="mini-input" data-mf="desc" value="${esc(m.desc)}" placeholder="설명" maxlength="300">
+                <div class="tags">${unitSelect(m.unit, 'data-mf="unit"')}${subjToggles(m.subjects || [], 'data-mf="subj"')}</div>
+                <div class="edit-hint">${fmtDate(m.createdAt)} 올림 · ${fmtSize(m.size)} · <a href="materials/view.html?sid=${encodeURIComponent(m.id)}" target="_blank" rel="noopener">학생 화면으로 보기 ↗</a></div>
+              </div>
+              <div class="mat-tools">
+                <button type="button" class="btn small" data-mf="up" ${n === 0 ? 'disabled' : ''} title="앞으로">▲</button>
+                <button type="button" class="btn small" data-mf="down" ${n === list.length - 1 ? 'disabled' : ''} title="뒤로">▼</button>
+                <button type="button" class="btn small danger" data-mf="del" title="지우기">🗑</button>
+              </div>
+            </div>`).join('') : '<div class="empty">아직 올린 학습지가 없어요.</div>'}
+        </div>`;
+      wire();
+    };
+
+    const addFiles = (files) => {
+      const bad = [];
+      files.forEach(f => {
+        const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+        if (!isPdf) return bad.push(f.name);
+        if (f.size > 20 * 1048576) return bad.push(f.name + ' (20MB 넘음)');
+        drafts.push({ file: f, title: f.name.replace(/\.pdf$/i, '').trim(), desc: '', icon: '',
+          unit: filter.unit !== '전체' ? filter.unit : '', subjects: filter.subject !== '전체' ? [filter.subject] : [], state: 'ready', error: '' });
+      });
+      if (bad.length) toast(`PDF만 올릴 수 있어요: ${bad.join(', ')} → 한글·워드·PPT에서 [PDF로 저장] 후 올려 주세요`, 6000);
+      draw();
+    };
+    const toBase64 = (file) => new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, ''));
+      r.onerror = () => rej(new Error('파일을 읽지 못했어요'));
+      r.readAsDataURL(file);
+    });
+    const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message || '실패했어요'); btn.disabled = false; } };
+
+    function wire() {
+      const dz = $('#dz');
+      dropTarget(dz, addFiles);
+      $('#dz-input').onchange = (e) => { addFiles([...e.target.files]); };
+      $('#mlogout').onclick = () => { sessionStorage.removeItem(SERVER_PWK); adminMaterials(body); };
+
+      // 올리기 전 칸 고치기
+      body.querySelectorAll('.mat-row.draft').forEach(row => {
+        const d = drafts[Number(row.dataset.k)];
+        row.querySelector('[data-df="title"]').oninput = (e) => (d.title = e.target.value);
+        row.querySelector('[data-df="desc"]').oninput = (e) => (d.desc = e.target.value);
+        row.querySelector('[data-df="unit"]').onchange = (e) => (d.unit = e.target.value);
+        row.querySelectorAll('[data-df="subj"]').forEach(b => (b.onclick = () => {
+          const s = b.dataset.s; b.classList.toggle('on');
+          d.subjects = d.subjects.includes(s) ? d.subjects.filter(x => x !== s) : [...d.subjects, s];
+        }));
+        row.querySelector('[data-df="icon"]').onclick = (e) => pickIcon(e.currentTarget, (ic) => { d.icon = ic; draw(); });
+        row.querySelector('[data-df="rm"]').onclick = () => { drafts.splice(drafts.indexOf(d), 1); draw(); };
+      });
+      if ($('#dz-cancel')) $('#dz-cancel').onclick = () => { drafts = []; draw(); };
+      if ($('#dz-upload')) $('#dz-upload').onclick = async (e) => {
+        e.currentTarget.disabled = true;
+        let ok = 0;
+        for (const d of [...drafts]) {
+          if (!d.title.trim()) { d.error = '제목을 적어 주세요'; continue; }
+          d.state = 'up'; d.error = ''; draw();
+          try {
+            const m = await A('adminMaterialAdd', { data: await toBase64(d.file),
+              material: { title: d.title, desc: d.desc, unit: d.unit, subjects: d.subjects, icon: d.icon } });
+            list.unshift(m); drafts.splice(drafts.indexOf(d), 1); ok++;
+          } catch (err) { d.state = 'ready'; d.error = err.message || '올리지 못했어요'; if (err.auth) return; }
+        }
+        await syncHome(); draw();
+        if (ok) toast(`${ok}개 올렸어요. 학생들 「수업자료」에 바로 보여요.`);
+      };
+
+      // 올린 학습지 고치기
+      body.querySelectorAll('.mat-row[data-mid]').forEach(row => {
+        const m = list.find(x => x.id === row.dataset.mid);
+        const save = async (patch) => {
+          const next = { ...m, ...patch };
+          if (!String(next.title).trim()) { toast('제목을 비워 둘 수 없어요'); return draw(); }
+          try { Object.assign(m, await A('adminMaterialSave', { material: next })); await syncHome(); savedFlash(); }
+          catch (err) { toast(err.message || '저장하지 못했어요'); }
+        };
+        row.querySelector('[data-mf="title"]').onchange = (e) => save({ title: e.target.value.trim() });
+        row.querySelector('[data-mf="desc"]').onchange = (e) => save({ desc: e.target.value.trim() });
+        row.querySelector('[data-mf="unit"]').onchange = (e) => save({ unit: e.target.value });
+        row.querySelectorAll('[data-mf="subj"]').forEach(b => (b.onclick = () => {
+          const s = b.dataset.s, cur = m.subjects || []; b.classList.toggle('on');
+          save({ subjects: cur.includes(s) ? cur.filter(x => x !== s) : [...cur, s] });
+        }));
+        row.querySelector('[data-mf="icon"]').onclick = (e) => pickIcon(e.currentTarget, async (ic) => { await save({ icon: ic }); draw(); });
+        row.querySelectorAll('[data-mf="up"],[data-mf="down"]').forEach(btn => (btn.onclick = () => busy(btn, async () => {
+          const dir = btn.dataset.mf === 'up' ? -1 : 1;
+          await A('adminMaterialMove', { id: m.id, dir });
+          const i = list.indexOf(m); [list[i], list[i + dir]] = [list[i + dir], list[i]];
+          await syncHome(); draw();
+        })));
+        const del = row.querySelector('[data-mf="del"]');
+        del.onclick = () => busy(del, async () => {
+          if (!confirm(`‘${m.title}’ 학습지를 지울까요?\n학생 화면에서 바로 사라지고, 파일은 구글 드라이브 휴지통으로 가요(30일 안에 되살릴 수 있어요).`)) { del.disabled = false; return; }
+          await A('adminMaterialDelete', { id: m.id });
+          list = list.filter(x => x !== m); await syncHome(); draw(); toast('지웠어요');
+        });
+      });
+    }
+
+    draw();
+    if (pendingUpload) { const f = pendingUpload; pendingUpload = null; addFiles(f); }
+  }
+
   /* 관리자: 질문방 (게시판 만들기, 질문 확인·답변·전체 공개) */
   async function adminQna(body) {
     const PWK = 'esr-qna-pw';
@@ -1334,5 +1561,5 @@
 
   /* ---------- 시작 ---------- */
   window.addEventListener('hashchange', route);
-  refresh().then(route);
+  refresh().then(route).then(loadServerMaterials);
 })();

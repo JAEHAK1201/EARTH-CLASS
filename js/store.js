@@ -14,7 +14,7 @@ const Store = (() => {
   const QNA_SEC = { id: 'qna', name: '질문방', icon: '💬', kind: 'qna' };
 
   const SAMPLE = {
-    added: [ELNINO.id, 'sec-qna'],
+    added: [ELNINO.id, 'sec-qna', 'rm-sample-materials'],
     config: {
       title: '재학쌤의 *독한 지구과학 공부방*',
       subtitle: '지구과학의 낭만을 같이 한번 누려봅시다.',
@@ -38,10 +38,6 @@ const Store = (() => {
         desc: '공기 덩어리를 들어 올리며 온도 변화와 상승 응결 고도를 탐구합니다.', url: '' },
       { id: 's3', section: 'sim', icon: '🪐', title: '케플러 법칙 관찰실', unit: '천체와 우주', subjects: ['행성우주과학'],
         desc: '이심률을 바꾸며 행성의 공전 속도와 면적 속도 일정 법칙을 확인합니다.', url: '' },
-      { id: 'm1', section: 'material', icon: '🌋', title: '판 구조론 활동지', unit: '고체 지구', subjects: ['지구과학'],
-        desc: '1차시 수업 활동지입니다.', url: '', fileType: 'PDF' },
-      { id: 'm2', section: 'material', icon: '☁️', title: '대기 안정도 수업 슬라이드', unit: '대기와 해양', subjects: ['지구시스템과학'],
-        desc: '수업 시간에 사용한 발표 자료입니다.', url: '', fileType: 'PPT' },
       { id: 'q1', section: 'quiz', icon: '🌍', title: '판 구조론 기본 문제', unit: '고체 지구', subjects: ['지구과학'],
         desc: '판 경계의 종류와 특징을 확인하는 기본 문제입니다.',
         questions: [
@@ -80,6 +76,11 @@ const Store = (() => {
           d.added.push('sec-qna'); changed = true;
           if (!d.config.sections.some(s => s.kind === 'qna')) d.config.sections.push(structuredClone(QNA_SEC));
         }
+        // 예전 예시 카드(판 구조론 활동지, 대기 안정도 슬라이드)는 한 번만 지웁니다.
+        if (!d.added.includes('rm-sample-materials')) {
+          d.added.push('rm-sample-materials'); changed = true;
+          d.items = d.items.filter(i => i.id !== 'm1' && i.id !== 'm2');
+        }
         if (!d.config.grades) { d.config.grades = ['1학년', '2학년', '3학년']; changed = true; }
         if (changed) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 저장 실패는 무시 */ } }
         return d;
@@ -88,6 +89,7 @@ const Store = (() => {
     return structuredClone(SAMPLE);
   };
   let db = load();
+  let serverMats = [];
   // 저장 공간이 꽉 차면 메모리의 데이터를 저장된 상태로 되돌리고 오류를 알립니다.
   const save = () => {
     try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -99,7 +101,17 @@ const Store = (() => {
     mode: 'preview',
     async getConfig() { return structuredClone(db.config); },
     async saveConfig(cfg) { db.config = { ...db.config, ...cfg }; save(); },
-    async getItems() { return structuredClone(db.items); },
+    // 학습지는 「수업자료」 맨 앞에 붙입니다. 학생 기기에서도 똑같이 보입니다.
+    //  - 관리자 화면에서 끌어다 놓아 올린 것: 구글 드라이브(서버)에 저장 → setServerMaterials()로 받아 둠
+    //  - 저장소 파일(materials/list.js + materials/pdf/)에 넣은 것
+    setServerMaterials(list) { serverMats = Array.isArray(list) ? list : []; },
+    async getItems() {
+      const card = (m, url) => ({ id: 'ws-' + m.id, section: 'material', icon: m.icon || '📄', title: m.title, unit: m.unit || '',
+        subjects: m.subjects || [], desc: m.desc || '', url, fileType: 'PDF', fixed: true });
+      const fromServer = serverMats.map(m => card(m, 'materials/view.html?sid=' + encodeURIComponent(m.id)));
+      const fromRepo = (window.MATERIALS || []).map(m => card(m, 'materials/view.html?id=' + encodeURIComponent(m.id)));
+      return [...fromServer, ...fromRepo, ...structuredClone(db.items)];
+    },
     async getItem(id) { return structuredClone(db.items.find(i => i.id === id) || null); },
     async saveItem(item) {
       if (!item.id) { item.id = uid(); db.items.push(item); }

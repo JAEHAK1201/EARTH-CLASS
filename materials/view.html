@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>학습지 | 재학쌤의 독한 지구과학 공부방</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+  <style>
+    :root { --bg: #e6ebf3; --surface: #fff; --ink: #18233f; --ink-2: #4a5675; --ink-3: #7c87a3; --line: #d5dce9;
+      --material: #d9791f; --material-soft: #fdf0e2; --shadow: 0 1px 2px rgba(24,35,63,.06), 0 4px 14px rgba(24,35,63,.06); }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.6; word-break: keep-all;
+      font-family: 'Pretendard Variable', Pretendard, -apple-system, 'Malgun Gothic', sans-serif; }
+    button, a { font: inherit; }
+    .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 10px 20px;
+      background: rgba(230,235,243,.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+    .back { text-decoration: none; color: var(--ink); font-weight: 700; padding: 8px 14px; border-radius: 10px;
+      background: var(--surface); border: 1px solid var(--line); white-space: nowrap; }
+    .back:hover { border-color: var(--material); }
+    .top .name { font-weight: 700; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    main { max-width: 900px; margin: 0 auto; padding: 0 16px 48px; }
+    .head { text-align: center; padding: 26px 0 18px; }
+    .head .tags { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .tag { font-size: 13px; font-weight: 700; color: var(--material); background: var(--material-soft); padding: 3px 10px; border-radius: 999px; }
+    .head h1 { margin: 0 0 6px; font-size: clamp(24px, 4.5vw, 32px); letter-spacing: -0.02em; }
+    .head p { margin: 0; color: var(--ink-2); }
+    .actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 18px 0 6px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 200px; padding: 14px 22px;
+      border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+      font-size: 17px; font-weight: 800; text-decoration: none; cursor: pointer; box-shadow: var(--shadow); }
+    .btn.main { background: var(--material); border-color: var(--material); color: #fff; }
+    .btn:hover { filter: brightness(1.05); }
+    .btn[hidden] { display: none; }
+    .help { text-align: center; color: var(--ink-3); font-size: 14px; margin: 6px 0 22px; }
+    .pages { display: flex; flex-direction: column; gap: 14px; }
+    .page { background: #fff; border-radius: 6px; box-shadow: var(--shadow); overflow: hidden; }
+    .page canvas, .page img { display: block; width: 100%; height: auto; }
+    .msg { text-align: center; padding: 40px 16px; color: var(--ink-2); background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="back" href="../#/s/material">← 수업자료</a>
+    <span class="name" id="top-name"></span>
+  </header>
+  <main>
+    <div class="head">
+      <div class="tags" id="tags"></div>
+      <h1 id="title">학습지</h1>
+      <p id="desc"></p>
+      <div class="actions">
+        <a class="btn main" id="save" download>💾 저장하기</a>
+        <button type="button" class="btn" id="share" hidden>📲 다른 앱으로 열기</button>
+      </div>
+      <p class="help" id="help">저장한 파일을 필기 앱에서 열어 풀어 보세요.</p>
+    </div>
+    <div class="pages" id="pages"><div class="msg">학습지를 불러오는 중…</div></div>
+  </main>
+
+  <script src="list.js"></script>
+  <script src="../js/qna-api.js"></script>
+  <script>
+  (function () {
+    var $ = function (id) { return document.getElementById(id); };
+    var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+    var qs = new URLSearchParams(location.search);
+    var id = qs.get('id'), sid = qs.get('sid');
+    var save = $('save');
+    var notFound = function () {
+      $('title').textContent = '학습지를 찾을 수 없어요';
+      $('desc').textContent = '주소가 바뀌었거나 내려간 학습지예요. 수업자료 목록에서 다시 골라 주세요.';
+      document.querySelector('.actions').remove(); $('help').remove(); $('pages').remove();
+    };
+    var fileName = '학습지.pdf';
+    var showMeta = function (m) {
+      fileName = (m.title || '학습지').replace(/[\\/:*?"<>|]/g, ' ').trim() + '.pdf';
+      document.title = m.title + ' | 재학쌤의 독한 지구과학 공부방';
+      $('top-name').textContent = m.title;
+      $('title').textContent = m.title;
+      $('desc').textContent = m.desc || '';
+      $('tags').innerHTML = [m.unit].concat(m.subjects || []).filter(Boolean).map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('');
+      save.setAttribute('download', fileName);
+    };
+
+    // 파일 받기: 관리자 화면에서 올린 것(sid)은 서버(구글 드라이브)에서, 저장소에 넣은 것(id)은 pdf/ 폴더에서
+    var loadPdf;
+    if (sid) {
+      save.style.visibility = 'hidden'; // 파일을 다 받은 뒤에 보여요
+      loadPdf = QnaAPI.call('materialFile', { id: sid }).then(function (m) {
+        showMeta(m);
+        var bin = atob(m.data), bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        save.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        save.style.visibility = '';
+        return bytes.buffer;
+      }, function (e) { notFound(); throw e; });
+    } else {
+      var m = (window.MATERIALS || []).filter(function (x) { return x.id === id; })[0];
+      if (!m) return notFound();
+      showMeta(m);
+      var url = 'pdf/' + encodeURIComponent(m.id) + '.pdf';
+      save.href = url;
+      loadPdf = fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+    }
+
+    // 패드·휴대폰: 파일을 미리 받아 두었다가, 누르면 바로 앱 고르기 창(공유 시트)을 띄웁니다.
+    // (아이패드에서는 「파일에 저장」, 굿노트·노타빌리티 등으로 바로 보낼 수 있어요)
+    var file = null;
+    var canShareFiles = function (f) { try { return !!(navigator.canShare && navigator.canShare({ files: [f] })); } catch (e) { return false; } };
+    var touch = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+
+    loadPdf.then(function (buf) {
+      try { file = new File([buf], fileName, { type: 'application/pdf' }); } catch (e) { file = null; }
+      if (file && touch && canShareFiles(file)) {
+        $('share').hidden = false;
+        $('help').textContent = '「다른 앱으로 열기」를 누르면 굿노트·삼성노트 같은 필기 앱이나 「파일에 저장」을 고를 수 있어요.';
+      }
+      renderPages(buf);
+    }).catch(function () {
+      if ($('pages')) $('pages').innerHTML = '<div class="msg">미리보기를 불러오지 못했어요. 위의 「저장하기」로 파일을 받아 열어 보세요.</div>';
+    });
+
+    $('share').onclick = function () {
+      if (!file) return;
+      navigator.share({ files: [file], title: m.title }).catch(function (e) {
+        if (e && e.name === 'AbortError') return; // 학생이 창을 닫음
+        save.click(); // 공유가 안 되면 그냥 다운로드
+      });
+    };
+
+    // 미리보기: PDF.js로 쪽마다 그림으로 그립니다(아이패드·안드로이드에서도 모든 쪽이 보이게).
+    function renderPages(buf) {
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.min.js';
+      s.onerror = function () { $('pages').innerHTML = '<div class="msg">미리보기를 불러오지 못했어요. 위의 「저장하기」로 파일을 받아 열어 보세요.</div>'; };
+      s.onload = function () {
+        var lib = window.pdfjsLib;
+        lib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/pdf.worker.min.js';
+        lib.getDocument({ data: new Uint8Array(buf.slice(0)),
+          cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked: true,
+          standardFontDataUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/' }).promise.then(function (pdf) {
+          var box = $('pages'); box.innerHTML = '';
+          var holders = [];
+          for (var n = 1; n <= pdf.numPages; n++) {
+            var d = document.createElement('div'); d.className = 'page'; d.style.aspectRatio = '210 / 297';
+            box.appendChild(d); holders.push(d);
+          }
+          // 화면 폭에 맞춰 선명하게(최대 2배) 그립니다. 한 쪽씩 차례로.
+          var chain = Promise.resolve();
+          holders.forEach(function (d, k) {
+            chain = chain.then(function () { return pdf.getPage(k + 1); }).then(function (page) {
+              var v1 = page.getViewport({ scale: 1 });
+              var scale = Math.min(2.5, (d.clientWidth || 800) * Math.min(window.devicePixelRatio || 1, 2) / v1.width);
+              var vp = page.getViewport({ scale: scale });
+              var c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+              d.style.aspectRatio = v1.width + ' / ' + v1.height;
+              d.appendChild(c);
+              return page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+            });
+          });
+          return chain;
+        }).catch(function () {
+          $('pages').innerHTML = '<div class="msg">미리보기를 불러오지 못했어요. 위의 「저장하기」로 파일을 받아 열어 보세요.</div>';
+        });
+      };
+      document.head.appendChild(s);
+    }
+  })();
+  </script>
+</body>
+</html>

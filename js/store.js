@@ -3,6 +3,8 @@
  * 지금은 "미리보기 모드": 이 브라우저(localStorage)에만 저장됩니다.
  * 나중에 구글 시트 + Apps Script를 연결하면 이 파일만 바꾸면 됩니다.
  */
+if (typeof structuredClone !== 'function') window.structuredClone = (o) => JSON.parse(JSON.stringify(o)); // 오래된 사파리용
+
 const Store = (() => {
   const KEY = 'esr-data-v1';
 

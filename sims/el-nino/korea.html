@@ -20,6 +20,7 @@
 
     .learn { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
     .stage { padding: 12px; position: relative; }
+    .stage canvas { max-width: calc((100vh - 200px) * 1.04); min-width: min(100%, 420px); margin: 0 auto; }
     .phase {
       position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 2;
       padding: 5px 16px; border-radius: 999px; font-weight: 800; font-size: 15px; color: #fff;
@@ -97,6 +98,7 @@
     </div>
   </main>
 
+  <script src="compat.js"></script>
   <script>
   (() => {
     const $ = (id) => document.getElementById(id);

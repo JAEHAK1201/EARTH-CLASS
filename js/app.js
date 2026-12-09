@@ -7,7 +7,7 @@
   const $ = (s, el = document) => el.querySelector(s);
   const app = $('#app');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const KIND_LABEL = { link: '시뮬레이션', file: '자료', quiz: '문제' };
+  const KIND_LABEL = { link: '시뮬레이션', file: '자료', quiz: '문제', qna: '질문' };
   const KIND_NAME = { link: '시뮬레이션형 (링크 카드)', file: '자료형 (파일 카드)', quiz: '문제형 (문제 풀이)' };
   const ICONS = ['🌋', '🪨', '🦴', '🌊', '☁️', '🌡️', '🌍', '🌙', '🪐', '🔭']; // 고를 수 있는 아이콘 10종
   const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
@@ -197,6 +197,7 @@
       <span class="ab-mode">${ed ? '✏️ 편집 모드' : '👀 학생 화면'}</span>
       <button type="button" class="ab-btn ab-main" id="ab-toggle">${ed ? '👀 학생처럼 보기' : '✏️ 다시 편집하기'}</button>
       <a class="ab-btn" href="#/admin/results">📊<span> 결과</span></a>
+      <a class="ab-btn" href="#/admin/qna">💬<span> 질문</span></a>
       <a class="ab-btn" href="#/admin/settings">⚙️<span> 설정</span></a>
       <button type="button" class="ab-btn" id="ab-logout">로그아웃</button>`;
     $('#ab-toggle').onclick = () => {
@@ -220,7 +221,9 @@
     closeModal(); closePopover();
     window.onkeydown = null;
     document.querySelectorAll('#topnav a').forEach(a => a.classList.toggle('active', parts[0] === 's' && a.dataset.sec === parts[1]));
+    if (parts[0] === 'qna') { const qs = config.sections.find(s => s.kind === 'qna'); document.querySelectorAll('#topnav a').forEach(a => a.classList.toggle('active', !!qs && a.dataset.sec === qs.id)); }
     if (parts[0] === 'quiz') currentDraw = () => drawQuiz(parts[1]);
+    else if (parts[0] === 'qna') currentDraw = () => drawQnaBoard(parts[1], parts[2]);
     else if (parts[0] === 'admin') currentDraw = () => drawAdmin(parts[1] || 'results');
     else currentDraw = () => drawHome(parts[0] === 's' ? parts[1] : null);
     currentDraw();
@@ -236,7 +239,7 @@
     const sec = sectionById(secId) || config.sections[0];
     if (!config.units.includes(filter.unit)) filter.unit = '전체';
     if (!config.subjects.includes(filter.subject)) filter.subject = '전체';
-    const count = (id) => items.filter(i => i.section === id).length;
+    const count = (id) => (sectionById(id)?.kind === 'qna' ? (qnaState.boards ? qnaState.boards.length : '') : items.filter(i => i.section === id).length);
 
     const tabs = config.sections.map((s, n) => {
       const active = sec && s.id === sec.id;
@@ -257,7 +260,7 @@
         <p class="${ed ? 'editable' : ''}" data-h="subtitle">${ed ? ph(config.subtitle, '소개 문구 입력') : esc(config.subtitle)}</p>
       </section>
       <div class="section-tabs" role="tablist">${tabs}</div>
-      ${!sec ? '<div class="empty">아직 메뉴가 없어요. ‘＋ 메뉴’를 눌러 만들어 보세요.</div>' : `
+      ${!sec ? '<div class="empty">아직 메뉴가 없어요. ‘＋ 메뉴’를 눌러 만들어 보세요.</div>' : sec.kind === 'qna' ? '<div id="qna-home"></div>' : `
       <div class="toolbar">
         <label class="search"><span>🔍</span>
           <input type="search" id="q" placeholder="제목, 설명으로 검색" value="${esc(filter.q)}" aria-label="검색">
@@ -272,6 +275,8 @@
       </div>
       <div class="grid" id="grid"></div>`}`;
     if (!sec) return;
+    if (!ed) app.querySelectorAll('.section-tab').forEach(b => (b.onclick = () => (location.hash = `#/s/${b.dataset.sec}`)));
+    if (sec.kind === 'qna') return drawQnaHome($('#qna-home'), ed);
 
     const drawGrid = () => {
       const q = filter.q.trim().toLowerCase();
@@ -286,7 +291,6 @@
     };
     drawGrid();
 
-    if (!ed) app.querySelectorAll('.section-tab').forEach(b => (b.onclick = () => (location.hash = `#/s/${b.dataset.sec}`)));
     $('#q').oninput = (e) => { filter.q = e.target.value; drawGrid(); };
     $('#subject').onchange = (e) => { filter.subject = e.target.value; drawGrid(); };
     $('#units').onclick = (e) => {
@@ -817,13 +821,14 @@
    * ===================================================== */
   function drawAdmin(tab) {
     if (!isAdmin()) return renderLogin();
-    const tabs = { results: '📊 학생 결과', settings: '⚙️ 설정' };
+    const tabs = { results: '📊 학생 결과', qna: '💬 질문방', settings: '⚙️ 설정' };
     app.innerHTML = `
       <div class="page-head"><h2>관리자</h2><a class="btn small" href="#/">← 사이트로 돌아가기</a></div>
       <div class="admin-tabs">${Object.entries(tabs).map(([k, v]) =>
         `<a class="pill ${k === tab ? 'active' : ''}" href="#/admin/${k}" style="text-decoration:none">${v}</a>`).join('')}</div>
       <div id="admin-body"></div>`;
     if (tab === 'settings') return adminSettings();
+    if (tab === 'qna') return adminQna($('#admin-body'));
     return adminResults();
   }
 
@@ -921,6 +926,396 @@
       });
     };
     draw();
+  }
+
+  /* =====================================================
+   * 질문방: 시험별 게시판 → 공개된 질문 / 질문하기 / 내 질문 확인
+   * 데이터는 구글 시트(서버)에 저장됩니다. (js/qna-api.js)
+   * ===================================================== */
+  const qnaState = { grade: '전체', q: '', boards: null, draft: null, listQ: '' };
+  const CODES_KEY = 'esr-qna-codes';
+  const myCodes = () => { try { return JSON.parse(localStorage.getItem(CODES_KEY) || '[]'); } catch (e) { return []; } };
+  const setCodes = (list) => localStorage.setItem(CODES_KEY, JSON.stringify(list.slice(0, 50)));
+  const fmtDate = (ms) => { if (!ms) return ''; const d = new Date(Number(ms)); return `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}`; };
+  const fmtTime = (ms) => (ms ? new Date(Number(ms)).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+  const multiline = (s) => esc(s).replace(/\n/g, '<br>');
+  const qnaOff = () => `<div class="empty" style="grid-column:1/-1">💬 질문방은 준비 중이에요. 조금만 기다려 주세요!</div>`;
+  async function qnaBoards(force) {
+    if (!qnaState.boards || force) qnaState.boards = await QnaAPI.call('boards');
+    const c = document.querySelector('.section-tab[data-sec="' + (config.sections.find(s => s.kind === 'qna') || {}).id + '"] .count');
+    if (c) c.textContent = qnaState.boards.length;
+    return qnaState.boards;
+  }
+  // [data-qimg] 자리에 사진을 불러와 넣습니다. 누르면 크게 보여요.
+  function loadQnaImages(root, extra = {}) {
+    root.querySelectorAll('[data-qimg]:not([data-loaded])').forEach(async (box) => {
+      box.dataset.loaded = '1';
+      const [qid, kind, idx] = box.dataset.qimg.split('/');
+      try {
+        const src = await QnaAPI.image(qid, kind, Number(idx), { ...extra, code: box.dataset.code || extra.code });
+        box.innerHTML = `<img src="${esc(src)}" alt="첨부 사진">`;
+        box.onclick = () => showImage(src);
+      } catch (e) { box.textContent = '사진을 불러오지 못했어요'; box.classList.add('fail'); }
+    });
+  }
+  const imgSlots = (q, kind, n, code) => (n ? `<div class="qa-imgs">${Array.from({ length: n }, (_, k) =>
+    `<button type="button" class="qa-img" data-qimg="${q.id}/${kind}/${k}" ${code ? `data-code="${esc(code)}"` : ''}>사진 불러오는 중…</button>`).join('')}</div>` : '');
+
+  /* 첫 화면의 질문방 탭: 시험 게시판 카드 + 학년 필터 */
+  function drawQnaHome(box, ed) {
+    const grades = config.grades || ['1학년', '2학년', '3학년'];
+    if (!grades.includes(qnaState.grade)) qnaState.grade = '전체';
+    box.innerHTML = `
+      <div class="toolbar">
+        <label class="search"><span>🔍</span><input type="search" id="qq" placeholder="게시판 이름으로 검색 (예: 기말고사)" value="${esc(qnaState.q)}" aria-label="검색"></label>
+      </div>
+      <div class="pills" id="grades" style="margin:-8px 0 20px">
+        ${['전체', ...grades].map(g => `<button class="pill ${g === qnaState.grade ? 'active' : ''}" data-grade="${esc(g)}">${esc(g)}</button>`).join('')}
+      </div>
+      ${ed ? `<div class="notice qna-admin-note">💬 질문 게시판은 서버(구글 시트)에 저장돼서 여기서 바로 고치지 않아요.
+        <a class="btn small primary" href="#/admin/qna">질문방 관리로 가기 →</a></div>` : ''}
+      <div class="grid" id="grid"><div class="empty" style="grid-column:1/-1">불러오는 중…</div></div>`;
+    const grid = $('#grid');
+    const draw = () => {
+      const q = qnaState.q.trim().toLowerCase();
+      const list = (qnaState.boards || []).filter(b => (qnaState.grade === '전체' || b.grade === qnaState.grade) && (!q || String(b.title).toLowerCase().includes(q)));
+      grid.innerHTML = list.length ? list.map(b => `
+        <article class="card" data-kind="qna">
+          <div class="card-top"><div class="card-icon">💬</div>${b.grade ? `<span class="badge">${esc(b.grade)}</span>` : ''}</div>
+          <h3><a href="#/qna/${esc(b.id)}">${esc(b.title)}</a></h3>
+          <p>${b.publicCount ? `공개된 질문 ${b.publicCount}개` : '아직 공개된 질문이 없어요'}</p>
+          <div class="card-foot"><span>질문 보기 · 질문하기</span><span>→</span></div>
+        </article>`).join('')
+        : `<div class="empty" style="grid-column:1/-1">${(qnaState.boards || []).length ? '조건에 맞는 게시판이 없어요.' : '아직 열린 질문 게시판이 없어요.'}</div>`;
+    };
+    $('#qq').oninput = (e) => { qnaState.q = e.target.value; draw(); };
+    $('#grades').onclick = (e) => {
+      const b = e.target.closest('[data-grade]'); if (!b) return;
+      qnaState.grade = b.dataset.grade;
+      $('#grades').querySelectorAll('[data-grade]').forEach(p => p.classList.toggle('active', p === b));
+      draw();
+    };
+    if (QnaAPI.mode === 'off') { grid.innerHTML = qnaOff(); return; }
+    qnaBoards(true).then(draw).catch(() => { grid.innerHTML = '<div class="empty" style="grid-column:1/-1">게시판을 불러오지 못했어요. 잠시 후 다시 열어 주세요.</div>'; });
+  }
+
+  /* 게시판 하나: 공개된 질문 / 질문하기 / 내 질문 확인 */
+  async function drawQnaBoard(boardId, tab = 'list') {
+    const qsec = config.sections.find(s => s.kind === 'qna');
+    const back = `<a class="back" href="#/s/${qsec ? qsec.id : ''}">← ${esc(qsec ? qsec.name : '질문방')}</a>`;
+    if (QnaAPI.mode === 'off') { app.innerHTML = `<div class="narrow"><div class="page-head">${back}</div>${qnaOff()}</div>`; return; }
+    app.innerHTML = `<div class="narrow"><div class="page-head">${back}</div><div class="empty">불러오는 중…</div></div>`;
+    let board;
+    try { board = (await qnaBoards()).find(b => b.id === boardId) || (await qnaBoards(true)).find(b => b.id === boardId); }
+    catch (e) { app.querySelector('.empty').textContent = '게시판을 불러오지 못했어요. 잠시 후 다시 열어 주세요.'; return; }
+    if (!board) { app.querySelector('.empty').innerHTML = '게시판을 찾을 수 없어요.'; return; }
+    if (!location.hash.startsWith(`#/qna/${boardId}`)) return; // 그새 다른 화면으로 옮겨 갔으면 그리지 않음
+    const TABS = { list: '📋 공개된 질문', ask: '✍️ 질문하기', mine: '🔑 내 질문 확인' };
+    if (!TABS[tab]) tab = 'list';
+    app.innerHTML = `
+      <div class="narrow">
+        <div class="page-head">${back}</div>
+        <div class="panel quiz-head qna-head">
+          <div class="card-icon">💬</div>
+          <div><h2>${esc(board.title)}</h2><div class="sub">${esc(board.grade || '')}${board.grade ? ' · ' : ''}질문 게시판</div></div>
+        </div>
+        <div class="qna-tabs" role="tablist">${Object.entries(TABS).map(([k, v]) =>
+          `<a role="tab" class="${k === tab ? 'on' : ''}" href="#/qna/${esc(boardId)}/${k}">${v}</a>`).join('')}</div>
+        <div id="qna-body"></div>
+      </div>`;
+    const body = $('#qna-body');
+    if (tab === 'ask') return qnaAsk(body, board);
+    if (tab === 'mine') return qnaMine(body);
+    return qnaList(body, board);
+  }
+
+  async function qnaList(body, board) {
+    body.innerHTML = '<div class="empty">불러오는 중…</div>';
+    let list;
+    try { list = await QnaAPI.call('publicList', { boardId: board.id }); }
+    catch (e) { body.innerHTML = '<div class="empty">질문을 불러오지 못했어요. 잠시 후 다시 열어 주세요.</div>'; return; }
+    body.innerHTML = `
+      ${list.length ? `<label class="search qa-search"><span>🔍</span><input type="search" id="lq" placeholder="질문·답변 내용으로 찾기" value="${esc(qnaState.listQ)}"></label>` : ''}
+      <div id="qa-list"></div>`;
+    const draw = () => {
+      const q = qnaState.listQ.trim().toLowerCase();
+      const rows = list.filter(x => !q || `${x.title} ${x.body} ${x.answer}`.toLowerCase().includes(q));
+      $('#qa-list').innerHTML = rows.length ? rows.map(x => `
+        <details class="qa panel">
+          <summary><span class="qa-q">Q</span><span class="qa-title">${esc(x.title || String(x.body).slice(0, 40) || '사진 질문')}</span><span class="qa-date">${fmtDate(x.answeredAt || x.createdAt)}</span></summary>
+          <div class="qa-body">
+            ${x.body ? `<p>${multiline(x.body)}</p>` : ''}${imgSlots(x, 'q', x.images)}
+            <div class="qa-answer"><div class="qa-a-head">🧑‍🏫 선생님 답변</div>${x.answer ? `<p>${multiline(x.answer)}</p>` : ''}${imgSlots(x, 'a', x.answerImages)}</div>
+          </div>
+        </details>`).join('')
+        : `<div class="empty">${list.length ? '찾는 내용의 질문이 없어요.' : '아직 공개된 질문이 없어요.<br>궁금한 게 있으면 ‘✍️ 질문하기’에서 물어보세요!'}</div>`;
+      $('#qa-list').querySelectorAll('details').forEach(d => d.addEventListener('toggle', () => d.open && loadQnaImages(d)));
+    };
+    draw();
+    if ($('#lq')) $('#lq').oninput = (e) => { qnaState.listQ = e.target.value; draw(); };
+  }
+
+  function qnaAsk(body, board) {
+    const me = JSON.parse(localStorage.getItem('esr-student') || '{}');
+    if (!qnaState.draft || qnaState.draft.boardId !== board.id) qnaState.draft = { boardId: board.id, sid: me.sid || '', name: me.name || '', title: '', body: '', images: [] };
+    const D = qnaState.draft;
+    const draw = () => {
+      body.innerHTML = `
+        <form class="panel qna-form" id="ask">
+          <div class="notice">🔒 질문은 <b>선생님만</b> 볼 수 있어요. 학번·이름은 다른 친구들에게 보이지 않아요.<br>
+            선생님이 답변한 뒤, 다른 친구들에게도 도움이 되는 질문은 <b>이름 없이</b> ‘공개된 질문’에 올라갈 수 있어요.</div>
+          <div class="row">
+            <div class="field"><label for="a-sid">학번</label><input class="input" id="a-sid" inputmode="numeric" placeholder="예: 10203" value="${esc(D.sid)}" maxlength="20"></div>
+            <div class="field"><label for="a-name">이름</label><input class="input" id="a-name" placeholder="이름" value="${esc(D.name)}" maxlength="20"></div>
+          </div>
+          <div class="field"><label for="a-title">제목</label><input class="input" id="a-title" placeholder="예: 엘니뇨 때 동태평양 기압이 왜 낮아지나요?" value="${esc(D.title)}" maxlength="80"></div>
+          <div class="field"><label for="a-body">질문 내용</label><textarea class="input" id="a-body" rows="6" placeholder="궁금한 내용을 자유롭게 적어 주세요. 문제 번호나 교과서 쪽수를 적어 주면 더 좋아요." maxlength="3000">${esc(D.body)}</textarea></div>
+          <div class="field"><label>사진 첨부 <span class="edit-hint">(선택, 3장까지 · 문제나 필기를 찍어 올려도 돼요)</span></label>
+            <div class="qa-imgs">${D.images.map((src, k) => `<span class="qa-img thumb"><img src="${esc(src)}" alt=""><button type="button" class="x-btn" data-rm="${k}" title="사진 빼기">✕</button></span>`).join('')}
+              ${D.images.length < 3 ? '<button type="button" class="add-slot qa-add" id="a-img">📷 사진 넣기</button>' : ''}</div></div>
+          <button class="btn primary wide" id="a-send">질문 보내기 ✉️</button>
+        </form>`;
+      const keep = () => { D.sid = $('#a-sid').value.trim(); D.name = $('#a-name').value.trim(); D.title = $('#a-title').value; D.body = $('#a-body').value; };
+      body.querySelector('form').oninput = keep;
+      body.querySelectorAll('[data-rm]').forEach(b => (b.onclick = () => { keep(); D.images.splice(Number(b.dataset.rm), 1); draw(); }));
+      if ($('#a-img')) $('#a-img').onclick = async () => {
+        keep();
+        const file = await pickImage(); if (!file) return;
+        try { D.images.push(await resizeImage(file, 1600)); } catch (e) { toast(e.message); }
+        draw();
+      };
+      $('#ask').onsubmit = async (e) => {
+        e.preventDefault(); keep();
+        if (!D.sid || !D.name) { toast('학번과 이름을 적어 주세요'); (D.sid ? $('#a-name') : $('#a-sid')).focus(); return; }
+        if (!D.title.trim() && !D.body.trim() && !D.images.length) { toast('질문 내용을 적어 주세요'); $('#a-body').focus(); return; }
+        const btn = $('#a-send'); btn.disabled = true; btn.textContent = '보내는 중… (사진이 있으면 조금 걸려요)';
+        try {
+          const r = await QnaAPI.call('ask', { boardId: board.id, sid: D.sid, name: D.name, title: D.title.trim(), body: D.body.trim(), images: D.images });
+          localStorage.setItem('esr-student', JSON.stringify({ sid: D.sid, name: D.name }));
+          setCodes([{ code: r.code, boardId: board.id, t: Date.now() }, ...myCodes()]);
+          qnaState.draft = null;
+          body.innerHTML = `
+            <div class="panel score-box qna-done">
+              <div style="font-size:40px">✉️</div>
+              <h3 style="margin:6px 0">질문을 보냈어요!</h3>
+              <div class="code-box">확인 번호 <b>${esc(r.code)}</b></div>
+              <p class="edit-hint">이 기기에는 확인 번호가 자동으로 저장돼요.<br>다른 기기에서 답변을 보려면 이 번호를 적어 두세요.</p>
+              <div class="q-buttons" style="justify-content:center">
+                <a class="btn" href="#/qna/${esc(board.id)}/ask" id="again">질문 더 하기</a>
+                <a class="btn primary" href="#/qna/${esc(board.id)}/mine">🔑 내 질문 확인</a>
+              </div>
+            </div>`;
+          $('#again').onclick = (ev) => { ev.preventDefault(); qnaAsk(body, board); };
+        } catch (err) {
+          toast(err.message || '보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+          btn.disabled = false; btn.textContent = '질문 보내기 ✉️';
+        }
+      };
+    };
+    draw();
+  }
+
+  async function qnaMine(body) {
+    const codes = myCodes();
+    body.innerHTML = `
+      <form class="panel code-form" id="cf">
+        <label for="cin">다른 기기에서 받은 확인 번호가 있나요?</label>
+        <div class="row" style="align-items:center"><input class="input" id="cin" placeholder="예: AB12CD" maxlength="6" style="text-transform:uppercase"><button class="btn primary" style="flex:0 0 auto">추가</button></div>
+      </form>
+      <div id="mine"><div class="empty">${codes.length ? '불러오는 중…' : '이 기기에서 보낸 질문이 없어요.'}</div></div>`;
+    $('#cf').onsubmit = (e) => {
+      e.preventDefault();
+      const c = $('#cin').value.trim().toUpperCase();
+      if (!/^[A-Z0-9]{6}$/.test(c)) return toast('확인 번호 6자리를 정확히 적어 주세요');
+      if (!myCodes().some(x => x.code === c)) setCodes([{ code: c, t: Date.now() }, ...myCodes()]);
+      qnaMine(body);
+    };
+    if (!codes.length) return;
+    let list;
+    try { list = await QnaAPI.call('mine', { codes: codes.map(c => c.code) }); }
+    catch (e) { $('#mine').innerHTML = '<div class="empty">불러오지 못했어요. 잠시 후 다시 열어 주세요.</div>'; return; }
+    const missing = codes.filter(c => !list.some(q => q.code === c.code));
+    list.sort((a, b) => b.createdAt - a.createdAt);
+    $('#mine').innerHTML = list.map(x => {
+      const st = x.public ? ['pub', '🌐 공개됨'] : x.answeredAt ? ['done', '✅ 답변 완료'] : ['wait', '⏳ 답변 기다리는 중'];
+      return `
+        <div class="panel qa mine">
+          <div class="qa-meta"><span class="st ${st[0]}">${st[1]}</span><span>${esc(x.boardTitle)}</span><span>${fmtDate(x.createdAt)}</span><span class="code">번호 ${esc(x.code)}</span>
+            <button type="button" class="btn small" data-forget="${esc(x.code)}" title="이 기기에서 목록 지우기">목록에서 빼기</button></div>
+          <h4>${esc(x.title || '(제목 없음)')}</h4>
+          ${x.body ? `<p>${multiline(x.body)}</p>` : ''}${imgSlots(x, 'q', x.images, x.code)}
+          ${x.answeredAt ? `<div class="qa-answer"><div class="qa-a-head">🧑‍🏫 선생님 답변</div>${x.answer ? `<p>${multiline(x.answer)}</p>` : ''}${imgSlots(x, 'a', x.answerImages, x.code)}</div>` : ''}
+        </div>`;
+    }).join('') + (missing.length ? `<p class="edit-hint">찾을 수 없는 번호: ${missing.map(c => esc(c.code)).join(', ')} (선생님이 지운 질문이거나 번호가 틀렸어요)
+      <button type="button" class="btn small" id="forget-missing">이 번호들 지우기</button></p>` : '');
+    loadQnaImages($('#mine'));
+    $('#mine').querySelectorAll('[data-forget]').forEach(b => (b.onclick = () => { setCodes(myCodes().filter(c => c.code !== b.dataset.forget)); qnaMine(body); }));
+    if ($('#forget-missing')) $('#forget-missing').onclick = () => { setCodes(myCodes().filter(c => !missing.some(m => m.code === c.code))); qnaMine(body); };
+  }
+
+  /* 관리자: 질문방 (게시판 만들기, 질문 확인·답변·전체 공개) */
+  async function adminQna(body) {
+    const PWK = 'esr-qna-pw';
+    const pw = sessionStorage.getItem(PWK);
+    if (QnaAPI.mode === 'off') {
+      body.innerHTML = `<div class="panel"><h3 style="margin-top:0">질문방 서버가 아직 연결되지 않았어요</h3>
+        <p>구글 시트에 Apps Script를 배포한 뒤, 받은 주소를 <code>js/qna-api.js</code>의 <code>QNA_URL</code>에 넣으면 연결돼요.</p></div>`;
+      return;
+    }
+    if (!pw) {
+      body.innerHTML = `
+        <form class="panel narrow" id="qlogin" style="max-width:420px;margin:0">
+          <h3 style="margin-top:0">질문방 관리자 비밀번호</h3>
+          <div class="field"><input class="input" type="password" id="qpw" autocomplete="current-password" autofocus></div>
+          ${QnaAPI.mode === 'mock' ? `<p class="edit-hint">지금은 내 컴퓨터의 시험용 서버예요. 비밀번호: ${QnaAPI.mockPassword}</p>` : '<p class="edit-hint">구글 Apps Script 코드 맨 위에 적은 비밀번호예요.</p>'}
+          <button class="btn primary" style="width:100%">들어가기</button>
+        </form>`;
+      $('#qlogin').onsubmit = async (e) => {
+        e.preventDefault();
+        const v = $('#qpw').value;
+        try { await QnaAPI.call('adminCheck', { pw: v }); sessionStorage.setItem(PWK, v); adminQna(body); }
+        catch (err) { toast(err.auth ? '비밀번호가 맞지 않아요' : (err.message || '서버에 연결하지 못했어요')); $('#qpw').select(); }
+      };
+      return;
+    }
+    const A = async (action, data = {}) => {
+      try { return await QnaAPI.call(action, { ...data, pw }); }
+      catch (err) { if (err.auth) { sessionStorage.removeItem(PWK); adminQna(body); } throw err; }
+    };
+    const S = adminQna.S = adminQna.S || { board: '', status: 'wait' };
+    const grades = config.grades || ['1학년', '2학년', '3학년'];
+    body.innerHTML = '<div class="empty">불러오는 중…</div>';
+    let boards, list;
+    try { [boards, list] = await Promise.all([qnaBoards(true), A('adminList')]); }
+    catch (err) { body.innerHTML = `<div class="empty">${esc(err.message || '불러오지 못했어요')}</div>`; return; }
+    if (S.board && !boards.some(b => b.id === S.board)) S.board = '';
+    const bName = (id) => { const b = boards.find(x => x.id === id); return b ? `${b.grade ? b.grade + ' · ' : ''}${b.title}` : '(지운 게시판)'; };
+    const STATUS = { wait: '⏳ 답변 대기', private: '✅ 답변함 · 비공개', pub: '🌐 공개 중', all: '전체' };
+    const stOf = (q) => (q.public ? 'pub' : q.answeredAt ? 'private' : 'wait');
+
+    const drawAll = () => {
+      const inBoard = list.filter(q => !S.board || q.boardId === S.board);
+      const cnt = (k) => inBoard.filter(q => k === 'all' || stOf(q) === k).length;
+      const rows = inBoard.filter(q => S.status === 'all' || stOf(q) === S.status);
+      body.innerHTML = `
+        <div class="panel">
+          <div class="qa-admin-top"><h3 style="margin:0">📁 질문 게시판</h3><span style="flex:1"></span>
+            <button type="button" class="btn small" id="qlogout">질문방 로그아웃</button></div>
+          <p class="edit-hint">시험마다 게시판을 만들어요. 학생 화면 ‘질문방’ 탭에 이 순서대로 보여요.</p>
+          <div class="board-list">${boards.map((b, n) => `
+            <div class="board-row" data-bid="${esc(b.id)}">
+              <select class="mini-select" data-bf="grade"><option value="">학년 없음</option>${grades.map(g => `<option ${g === b.grade ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+              <input class="mini-input" data-bf="title" value="${esc(b.title)}" maxlength="60">
+              <span class="edit-hint">질문 ${list.filter(q => q.boardId === b.id).length}</span>
+              <button type="button" class="btn small" data-bact="up" ${n === 0 ? 'disabled' : ''} title="위로">▲</button>
+              <button type="button" class="btn small" data-bact="down" ${n === boards.length - 1 ? 'disabled' : ''} title="아래로">▼</button>
+              <button type="button" class="btn small danger" data-bact="del" title="게시판 지우기">🗑</button>
+            </div>`).join('') || '<div class="empty">아직 게시판이 없어요.</div>'}</div>
+          <form class="board-row new" id="bnew">
+            <select class="mini-select" id="bn-grade"><option value="">학년 없음</option>${grades.map(g => `<option>${esc(g)}</option>`).join('')}</select>
+            <input class="mini-input" id="bn-title" placeholder="예: 2026 2학기 기말고사" maxlength="60">
+            <button class="btn small primary">＋ 게시판 만들기</button>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="qa-admin-top">
+            <h3 style="margin:0">💬 학생 질문</h3>
+            <select class="select" id="qb"><option value="">모든 게시판</option>${boards.map(b => `<option value="${esc(b.id)}" ${b.id === S.board ? 'selected' : ''}>${esc(bName(b.id))}</option>`).join('')}</select>
+          </div>
+          <div class="pills" id="qst" style="margin:12px 0">${Object.entries(STATUS).map(([k, v]) => `<button class="pill ${k === S.status ? 'active' : ''}" data-st2="${k}">${v} <b>${cnt(k)}</b></button>`).join('')}</div>
+          <div id="qrows">${rows.length ? rows.map(qRow).join('') : '<div class="empty">해당하는 질문이 없어요.</div>'}</div>
+        </div>`;
+      wire();
+      loadQnaImages(body, { pw });
+    };
+    const qRow = (q) => {
+      const st = stOf(q);
+      return `
+        <div class="qa-admin" data-qid="${esc(q.id)}">
+          <div class="qa-meta"><span class="st ${st}">${STATUS[st]}</span><b>${esc(q.sid)} ${esc(q.name)}</b><span>${esc(bName(q.boardId))}</span><span>${fmtTime(q.createdAt)}</span><span class="code">번호 ${esc(q.code)}</span></div>
+          <h4>${esc(q.title || '(제목 없음)')}</h4>
+          ${q.body ? `<p>${multiline(q.body)}</p>` : ''}${imgSlots(q, 'q', q.images)}
+          <div class="qa-answer edit">
+            <div class="qa-a-head">🧑‍🏫 답변 ${q.answeredAt ? `<span class="edit-hint">${fmtTime(q.answeredAt)} 저장</span>` : ''}</div>
+            <textarea class="input" data-ans rows="4" placeholder="답변을 적어 주세요">${esc(q.answer)}</textarea>
+            <div class="qa-imgs">
+              ${Array.from({ length: q.answerImages }, (_, k) => `<span class="qa-img thumb keep" data-keep="${k}"><span data-qimg="${q.id}/a/${k}">불러오는 중…</span><button type="button" class="x-btn" data-unkeep="${k}" title="사진 빼기">✕</button></span>`).join('')}
+              <span class="new-imgs"></span>
+              <button type="button" class="add-slot qa-add" data-act="img">🖼 답변 사진</button>
+            </div>
+            <div class="qa-actions">
+              <button type="button" class="btn primary small" data-act="save">💾 답변 저장</button>
+              ${q.public ? '<button type="button" class="btn small" data-act="unpub">🔒 공개 취소</button>'
+                : `<button type="button" class="btn small pub-btn" data-act="pub" ${q.answeredAt ? '' : 'disabled title="답변을 먼저 저장해 주세요"'}>🌐 전체 공개</button>`}
+              <span style="flex:1"></span>
+              <button type="button" class="btn small danger" data-act="del">🗑 질문 지우기</button>
+            </div>
+          </div>
+        </div>`;
+    };
+    const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message || '실패했어요'); btn.disabled = false; } };
+    function wire() {
+      $('#qlogout').onclick = () => { sessionStorage.removeItem(PWK); adminQna(body); };
+      $('#qb').onchange = (e) => { S.board = e.target.value; drawAll(); };
+      $('#qst').onclick = (e) => { const b = e.target.closest('[data-st2]'); if (b) { S.status = b.dataset.st2; drawAll(); } };
+      // 게시판 고치기
+      body.querySelectorAll('.board-row[data-bid]').forEach(row => {
+        const id = row.dataset.bid, b = boards.find(x => x.id === id);
+        const save = async () => {
+          const title = row.querySelector('[data-bf="title"]').value.trim(), grade = row.querySelector('[data-bf="grade"]').value;
+          if (title === b.title && grade === b.grade) return;
+          try { await A('adminBoardSave', { board: { id, title, grade } }); b.title = title || '새 게시판'; b.grade = grade; savedFlash(); } catch (err) { toast(err.message); }
+        };
+        row.querySelector('[data-bf="grade"]').onchange = save;
+        row.querySelector('[data-bf="title"]').onchange = save;
+        row.querySelectorAll('[data-bact]').forEach(btn => (btn.onclick = () => busy(btn, async () => {
+          const act = btn.dataset.bact;
+          if (act === 'del') {
+            if (!confirm(`‘${b.title}’ 게시판을 지울까요?`)) { btn.disabled = false; return; }
+            await A('adminBoardDelete', { id }); toast('지웠어요');
+          } else await A('adminBoardMove', { id, dir: act === 'up' ? -1 : 1 });
+          adminQna(body);
+        })));
+      });
+      $('#bnew').onsubmit = (e) => {
+        e.preventDefault();
+        const title = $('#bn-title').value.trim(); if (!title) return toast('게시판 이름을 적어 주세요');
+        busy(e.submitter || $('#bnew button'), async () => { await A('adminBoardSave', { board: { title, grade: $('#bn-grade').value } }); toast('게시판을 만들었어요'); adminQna(body); });
+      };
+      // 질문마다
+      body.querySelectorAll('.qa-admin').forEach(box => {
+        const q = list.find(x => x.id === box.dataset.qid), added = [];
+        const keep = new Set(Array.from({ length: q.answerImages }, (_, k) => k));
+        const drawNew = () => {
+          box.querySelector('.new-imgs').innerHTML = added.map((src, k) => `<span class="qa-img thumb"><img src="${esc(src)}" alt=""><button type="button" class="x-btn" data-rmnew="${k}">✕</button></span>`).join('');
+          box.querySelectorAll('[data-rmnew]').forEach(b => (b.onclick = () => { added.splice(Number(b.dataset.rmnew), 1); drawNew(); }));
+        };
+        box.querySelectorAll('[data-unkeep]').forEach(b => (b.onclick = () => { keep.delete(Number(b.dataset.unkeep)); b.parentElement.remove(); }));
+        const replace = (nq) => { list[list.indexOf(q)] = nq; drawAll(); };
+        box.querySelectorAll('[data-act]').forEach(btn => (btn.onclick = () => {
+          const act = btn.dataset.act;
+          if (act === 'img') return (async () => {
+            if (keep.size + added.length >= 3) return toast('답변 사진은 3장까지예요');
+            const file = await pickImage(); if (!file) return;
+            try { added.push(await resizeImage(file, 1600)); drawNew(); } catch (e) { toast(e.message); }
+          })();
+          busy(btn, async () => {
+            if (act === 'save') { replace(await A('adminAnswer', { qid: q.id, answer: box.querySelector('[data-ans]').value, keep: [...keep], images: added })); toast('답변을 저장했어요. 학생은 확인 번호로 볼 수 있어요.'); }
+            if (act === 'pub' || act === 'unpub') {
+              const text = box.querySelector('[data-ans]').value.trim();
+              if (act === 'pub' && (text !== String(q.answer || '').trim() || added.length || keep.size !== q.answerImages) && !confirm('저장하지 않은 답변 수정이 있어요. 저장된 답변으로 공개할까요?')) { btn.disabled = false; return; }
+              replace(await A('adminPublic', { qid: q.id, public: act === 'pub' }));
+              toast(act === 'pub' ? '전체 공개했어요. 학번·이름은 보이지 않아요.' : '비공개로 바꿨어요');
+            }
+            if (act === 'del') {
+              if (!confirm('이 질문을 지울까요? 사진도 함께 지워지고 되돌릴 수 없어요.')) { btn.disabled = false; return; }
+              await A('adminDelete', { qid: q.id }); list = list.filter(x => x !== q); drawAll(); toast('지웠어요');
+            }
+          });
+        }));
+      });
+    }
+    drawAll();
   }
 
   /* ---------- 편집 모드 클릭 처리 (한 곳에서 받기) ---------- */

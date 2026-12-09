@@ -9,8 +9,10 @@ const Store = (() => {
   const ELNINO = { id: 'sim-elnino', section: 'sim', icon: '🌊', title: '엘니뇨 탐구실', unit: '대기와 해양', subjects: ['통합과학'],
     desc: '무역풍부터 표층·심층 해수, 용승, 수온, 기압, 강수량까지 평소와 엘니뇨 때의 변화를 단계별로 따라가고, 교과서 수온 그래프로 확인하고, 평소·엘니뇨·라니냐를 비교해 봅니다.', url: 'sims/el-nino/' };
 
+  const QNA_SEC = { id: 'qna', name: '질문방', icon: '💬', kind: 'qna' };
+
   const SAMPLE = {
-    added: [ELNINO.id],
+    added: [ELNINO.id, 'sec-qna'],
     config: {
       title: '재학쌤의 *독한 지구과학 공부방*',
       subtitle: '지구과학의 낭만을 같이 한번 누려봅시다.',
@@ -19,8 +21,10 @@ const Store = (() => {
         { id: 'sim', name: '시뮬레이션', icon: '🔭', kind: 'link' },
         { id: 'material', name: '수업자료', icon: '📂', kind: 'file' },
         { id: 'quiz', name: '문제방', icon: '✏️', kind: 'quiz' },
+        QNA_SEC,
       ],
       units: ['고체 지구', '대기와 해양', '천체와 우주'],
+      grades: ['1학년', '2학년', '3학년'],
       subjects: ['통합과학', '지구과학', '지구시스템과학', '행성우주과학'],
       adminPassword: '1234', // 미리보기 모드 전용. 실제 서버 연결 후에는 구글 시트에서 확인합니다.
     },
@@ -64,11 +68,18 @@ const Store = (() => {
         const d = JSON.parse(raw);
         // 새로 만든 시뮬레이션 카드는 이미 저장된 데이터에도 한 번만 넣어 줍니다(지운 뒤엔 다시 넣지 않음).
         d.added = d.added || [];
+        let changed = false;
         if (!d.added.includes(ELNINO.id)) {
-          d.added.push(ELNINO.id);
+          d.added.push(ELNINO.id); changed = true;
           if (!d.items.some(i => i.id === ELNINO.id)) d.items.unshift(structuredClone(ELNINO));
-          try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 저장 실패는 무시 */ }
         }
+        // 질문방 메뉴도 한 번만 넣어 줍니다.
+        if (!d.added.includes('sec-qna')) {
+          d.added.push('sec-qna'); changed = true;
+          if (!d.config.sections.some(s => s.kind === 'qna')) d.config.sections.push(structuredClone(QNA_SEC));
+        }
+        if (!d.config.grades) { d.config.grades = ['1학년', '2학년', '3학년']; changed = true; }
+        if (changed) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 저장 실패는 무시 */ } }
         return d;
       }
     } catch (e) { /* 손상된 데이터는 예시로 되돌림 */ }

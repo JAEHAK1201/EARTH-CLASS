@@ -18,6 +18,11 @@ const Q_COLS = ['id', 'boardId', 'createdAt', 'sid', 'name', 'title', 'body', 'i
 // 수업자료 학습지 (PDF는 드라이브 '수업자료 학습지' 폴더, 목록은 'materials' 탭)
 const MAT_COLS = ['id', 'title', 'unit', 'subjects', 'desc', 'icon', 'fileId', 'size', 'order', 'createdAt'];
 const MAT_MAX_CHARS = 28000000; // PDF 약 20MB (base64 글자 수)
+// 사이트 내용(메뉴·카드·문제·설정)은 드라이브 '공부방 사이트 데이터' 폴더의 site-data.json 한 파일에 저장해요.
+// 고칠 때마다 바로 전 내용을 site-data-backup.json 에 남겨 둬요.
+const SITE_MAX_CHARS = 30000000;
+// 문제 풀이 결과는 이 시트의 'results' 탭에 쌓여요.
+const R_COLS = ['time', 'quizId', 'quizTitle', 'sid', 'name', 'score', 'total', 'answers'];
 
 /* ---------- 들어오는 요청 ---------- */
 function doPost(e) {
@@ -111,6 +116,20 @@ function matFields(obj, src) {
   obj.desc = str(src.desc, 300);
   obj.icon = str(src.icon, 8);
 }
+/* ---------- 사이트 내용 (드라이브 JSON 파일) ---------- */
+function siteFolder() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('SITE_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* 지워졌으면 새로 만듦 */ } }
+  const f = DriveApp.createFolder('공부방 사이트 데이터');
+  props.setProperty('SITE_FOLDER_ID', f.getId());
+  return f;
+}
+function siteFile(name) {
+  const it = siteFolder().getFilesByName(name);
+  return it.hasNext() ? it.next() : null;
+}
+const siteRev = () => Number(PropertiesService.getScriptProperties().getProperty('SITE_REV') || 0);
 function trashImages(list) { list.forEach(id => { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* 이미 없음 */ } }); }
 
 /* ---------- 학생에게 보내는 모양 (학번·이름 없음) ---------- */
@@ -181,6 +200,24 @@ const ACTIONS = {
     return readImage(id);
   },
 
+  /* ----- 사이트 내용 (모든 학생이 같은 화면을 보도록) ----- */
+  site() {
+    const f = siteFile('site-data.json');
+    return { rev: siteRev(), data: f ? JSON.parse(f.getBlob().getDataAsString('UTF-8')) : null };
+  },
+  // 문제 풀이 결과 보내기
+  quizSubmit(req) {
+    const r = req.result || {};
+    const sid = str(r.sid, LIMITS.sid), name = str(r.name, LIMITS.name);
+    if (!sid || !name) throw new Error('학번과 이름이 없어요');
+    return withLock(() => {
+      writeRow('results', R_COLS, { time: now(), quizId: str(r.quizId, 40), quizTitle: str(r.quizTitle, 100), sid, name,
+        score: String(Number(r.score) || 0), total: String(Number(r.total) || 0),
+        answers: (Array.isArray(r.answers) ? r.answers : []).map(a => str(a, 300)).join(' | ').slice(0, 5000) });
+      return true;
+    });
+  },
+
   /* ----- 수업자료 학습지 ----- */
   materials() { return matList().map(matView); },
   materialFile(req) {
@@ -192,6 +229,32 @@ const ACTIONS = {
 
   /* ----- 관리자 ----- */
   adminCheck() { return true; },
+
+  // 사이트 내용 저장: baseRev가 지금 버전과 다르면 다른 기기에서 먼저 고친 것이라 막아요.
+  adminSiteSave(req) {
+    const d = req.data;
+    if (!d || typeof d !== 'object' || !d.config || !Array.isArray(d.items)) throw new Error('사이트 내용 형식이 올바르지 않아요');
+    const text = JSON.stringify({ config: d.config, items: d.items, added: Array.isArray(d.added) ? d.added : [] });
+    if (text.length > SITE_MAX_CHARS) throw new Error('사이트 내용이 너무 커요 (문제 그림을 줄여 주세요)');
+    return withLock(() => {
+      const rev = siteRev();
+      if (Number(req.baseRev) !== rev) throw new Error('CONFLICT');
+      const cur = siteFile('site-data.json');
+      if (cur) {
+        const old = cur.getBlob().getDataAsString('UTF-8');
+        const bak = siteFile('site-data-backup.json');
+        if (bak) bak.setContent(old); else siteFolder().createFile('site-data-backup.json', old, 'application/json');
+        cur.setContent(text);
+      } else siteFolder().createFile('site-data.json', text, 'application/json');
+      PropertiesService.getScriptProperties().setProperty('SITE_REV', String(rev + 1));
+      return { rev: rev + 1 };
+    });
+  },
+  adminResults() {
+    return rows('results', R_COLS).map(r => ({ time: Number(r.time), quizId: String(r.quizId), quizTitle: String(r.quizTitle),
+      sid: String(r.sid), name: String(r.name), score: Number(r.score), total: Number(r.total),
+      answers: String(r.answers || '').split(' | ').filter(s => s !== '') }));
+  },
 
   // 학습지 올리기: data = PDF 파일 내용(base64). 새 학습지는 맨 앞에 붙어요.
   adminMaterialAdd(req) {
@@ -329,7 +392,9 @@ function setup() {
   sheet('boards', BOARD_COLS);
   sheet('questions', Q_COLS);
   sheet('materials', MAT_COLS);
+  sheet('results', R_COLS);
   folder();
   matFolder();
+  siteFolder();
   Logger.log('준비 완료! 이제 [배포 → 새 배포]를 눌러 웹 앱으로 배포하세요.');
 }

@@ -195,12 +195,14 @@
     const ed = editing();
     bar.innerHTML = `
       <span class="ab-mode">${ed ? '✏️ 편집 모드' : '👀 학생 화면'}</span>
+      ${Store.mode === 'server' ? '<span id="ab-save" class="ab-save"></span>' : ''}
       <button type="button" class="ab-btn ab-main" id="ab-toggle">${ed ? '👀 학생처럼 보기' : '✏️ 다시 편집하기'}</button>
       <a class="ab-btn" href="#/admin/results">📊<span> 결과</span></a>
       <a class="ab-btn" href="#/admin/materials">📂<span> 학습지</span></a>
       <a class="ab-btn" href="#/admin/qna">💬<span> 질문</span></a>
       <a class="ab-btn" href="#/admin/settings">⚙️<span> 설정</span></a>
       <button type="button" class="ab-btn" id="ab-logout">로그아웃</button>`;
+    showSaveState();
     $('#ab-toggle').onclick = () => {
       sessionStorage.setItem('esr-view', ed ? 'student' : 'edit');
       if (ed) QS = null; // 학생 화면은 학번·이름 쓰는 첫 쪽부터
@@ -209,7 +211,7 @@
       toast(ed ? '학생과 똑같은 화면이에요. 풀어 봐도 결과는 저장되지 않아요.' : '글자를 누르면 바로 고칠 수 있어요');
     };
     $('#ab-logout').onclick = () => {
-      sessionStorage.removeItem('esr-admin'); sessionStorage.removeItem('esr-view');
+      sessionStorage.removeItem('esr-admin'); sessionStorage.removeItem('esr-view'); sessionStorage.removeItem('esr-qna-pw');
       QS = null;
       applyChrome();
       if (location.hash.startsWith('#/admin')) location.hash = '#/'; else rerender();
@@ -846,14 +848,18 @@
         <div class="page-head"><h2>관리자 로그인</h2></div>
         <form class="panel" id="login">
           <div class="field"><label for="pw">비밀번호</label><input class="input" type="password" id="pw" autocomplete="current-password" autofocus></div>
-          ${Store.mode === 'preview' ? '<p class="edit-hint" style="margin-top:-4px">미리보기 모드의 처음 비밀번호는 1234 입니다. 설정에서 바꿀 수 있어요.</p>' : ''}
+          ${Store.mode === 'preview' ? '<p class="edit-hint" style="margin-top:-4px">미리보기 모드의 처음 비밀번호는 1234 입니다. 설정에서 바꿀 수 있어요.</p>'
+            : `<p class="edit-hint" style="margin-top:-4px">구글 Apps Script 코드 맨 위에 적은 비밀번호예요. (질문방과 같아요)${QnaAPI.mode === 'mock' ? ` · 시험용 서버: ${QnaAPI.mockPassword}` : ''}</p>`}
           <button class="btn primary" style="width:100%">들어가기</button>
           <p class="edit-hint" style="margin:12px 0 0">들어가면 사이트가 편집 모드로 열려요. 글자를 누르면 바로 고칠 수 있어요.</p>
         </form>
       </div>`;
     $('#login').onsubmit = async (e) => {
       e.preventDefault();
-      if (await Store.checkAdmin($('#pw').value)) {
+      let ok;
+      try { ok = await Store.checkAdmin($('#pw').value); }
+      catch (err) { return toast('서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.'); }
+      if (ok) {
         sessionStorage.setItem('esr-admin', '1'); sessionStorage.setItem('esr-view', 'edit');
         applyChrome(); location.hash = '#/';
         toast('편집 모드예요. 글자를 누르면 바로 고칠 수 있어요');
@@ -1561,5 +1567,18 @@
 
   /* ---------- 시작 ---------- */
   window.addEventListener('hashchange', route);
-  refresh().then(route).then(loadServerMaterials);
+  // 서버 저장 상태를 관리자 막대에 보여 줍니다.
+  let saveState = { s: 'saved', msg: '' };
+  function showSaveState() {
+    const el = $('#ab-save'); if (!el) return;
+    const { s, msg } = saveState;
+    el.className = 'ab-save ' + s;
+    el.textContent = s === 'saving' ? '☁️ 저장 중…' : s === 'error' ? '⚠️ 저장 안 됨' : '☁️ 저장됨';
+    el.title = msg || '';
+  }
+  Store.init({
+    onSaveState: (s, msg) => { saveState = { s, msg }; showSaveState(); if (s === 'error') toast(msg, 7000); },
+    // 다른 기기에서 고친 새 내용이 서버에서 오면 다시 그림 (고치는 중이면 건너뜀)
+    onRemote: async () => { await refresh(); if (!app.querySelector('.is-editing') && !location.hash.startsWith('#/admin')) rerender(); },
+  }).then(refresh).then(route).then(loadServerMaterials);
 })();

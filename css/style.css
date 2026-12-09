@@ -244,6 +244,9 @@ body.admin-on { padding-bottom: 76px; }
   max-width: calc(100vw - 20px); white-space: nowrap;
 }
 .ab-mode { font-weight: 800; font-size: 14px; margin-right: 6px; }
+.ab-save { font-size: 13px; font-weight: 700; padding: 4px 8px; border-radius: 8px; white-space: nowrap; opacity: .85; }
+.ab-save.saving { color: #f6cf5c; }
+.ab-save.error { color: #fff; background: var(--danger); opacity: 1; cursor: help; }
 .ab-btn {
   border: 0; background: rgba(255, 255, 255, .12); color: #fff; border-radius: 10px; padding: 8px 12px;
   font-weight: 700; font-size: 14px; cursor: pointer; text-decoration: none;

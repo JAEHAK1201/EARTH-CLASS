@@ -98,6 +98,18 @@ const QnaAPI = (() => {
         q.public = !!r.public; out = adm(q); break;
       }
       case 'adminDelete': d.questions = d.questions.filter(q => q.id !== r.qid); out = true; break;
+      // 사이트 내용·문제 풀이 결과
+      case 'site': out = { rev: d.siteRev || 0, data: d.site || null }; break;
+      case 'adminSiteSave': {
+        if (Number(r.baseRev) !== (d.siteRev || 0)) fail('CONFLICT');
+        d.site = { config: r.data.config, items: r.data.items, added: r.data.added || [] }; d.siteRev = (d.siteRev || 0) + 1;
+        out = { rev: d.siteRev }; break;
+      }
+      case 'quizSubmit': {
+        if (!r.result || !r.result.sid || !r.result.name) fail('학번과 이름이 없어요');
+        (d.results = d.results || []).push({ ...r.result, time: Date.now() }); out = true; break;
+      }
+      case 'adminResults': out = d.results || []; break;
       // 수업자료 학습지 (가짜 서버: PDF도 이 브라우저에 저장하므로 작은 파일만 돼요)
       case 'materials': out = (d.materials || []).map(matView); break;
       case 'materialFile': {

@@ -1,7 +1,7 @@
 /*
  * 데이터 저장소
- * 지금은 "미리보기 모드": 이 브라우저(localStorage)에만 저장됩니다.
- * 나중에 구글 시트 + Apps Script를 연결하면 이 파일만 바꾸면 됩니다.
+ * 서버 모드: 메뉴·카드·문제·설정은 구글 Apps Script(드라이브), 문제 풀이 결과는 구글 시트에 저장 → 모든 기기가 같은 화면.
+ * 미리보기 모드: 서버에 연결되지 않았을 때만, 이 브라우저(localStorage)에 저장.
  */
 if (typeof structuredClone !== 'function') window.structuredClone = (o) => JSON.parse(JSON.stringify(o)); // 오래된 사파리용
 
@@ -59,46 +59,121 @@ const Store = (() => {
     results: [],
   };
 
-  const load = () => {
+  // 예전에 저장된 데이터에 새 내장 카드·메뉴를 한 번만 넣거나 뺍니다(지운 뒤엔 다시 넣지 않음). 바뀌었으면 true.
+  function migrate(d) {
+    d.added = d.added || [];
+    let changed = false;
+    if (!d.added.includes(ELNINO.id)) {
+      d.added.push(ELNINO.id); changed = true;
+      if (!d.items.some(i => i.id === ELNINO.id)) d.items.unshift(structuredClone(ELNINO));
+    }
+    if (!d.added.includes('sec-qna')) {
+      d.added.push('sec-qna'); changed = true;
+      if (!d.config.sections.some(s => s.kind === 'qna')) d.config.sections.push(structuredClone(QNA_SEC));
+    }
+    // 예전 예시 카드(판 구조론 활동지, 대기 안정도 슬라이드)
+    if (!d.added.includes('rm-sample-materials')) {
+      d.added.push('rm-sample-materials'); changed = true;
+      d.items = d.items.filter(i => i.id !== 'm1' && i.id !== 'm2');
+    }
+    if (!d.config.grades) { d.config.grades = ['1학년', '2학년', '3학년']; changed = true; }
+    return changed;
+  }
+
+  /* ---------- 미리보기 모드: 이 브라우저(localStorage)에만 저장 ---------- */
+  const loadLocal = () => {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const d = JSON.parse(raw);
-        // 새로 만든 시뮬레이션 카드는 이미 저장된 데이터에도 한 번만 넣어 줍니다(지운 뒤엔 다시 넣지 않음).
-        d.added = d.added || [];
-        let changed = false;
-        if (!d.added.includes(ELNINO.id)) {
-          d.added.push(ELNINO.id); changed = true;
-          if (!d.items.some(i => i.id === ELNINO.id)) d.items.unshift(structuredClone(ELNINO));
-        }
-        // 질문방 메뉴도 한 번만 넣어 줍니다.
-        if (!d.added.includes('sec-qna')) {
-          d.added.push('sec-qna'); changed = true;
-          if (!d.config.sections.some(s => s.kind === 'qna')) d.config.sections.push(structuredClone(QNA_SEC));
-        }
-        // 예전 예시 카드(판 구조론 활동지, 대기 안정도 슬라이드)는 한 번만 지웁니다.
-        if (!d.added.includes('rm-sample-materials')) {
-          d.added.push('rm-sample-materials'); changed = true;
-          d.items = d.items.filter(i => i.id !== 'm1' && i.id !== 'm2');
-        }
-        if (!d.config.grades) { d.config.grades = ['1학년', '2학년', '3학년']; changed = true; }
-        if (changed) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 저장 실패는 무시 */ } }
+        d.results = d.results || [];
+        if (migrate(d)) { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* 저장 실패는 무시 */ } }
         return d;
       }
     } catch (e) { /* 손상된 데이터는 예시로 되돌림 */ }
     return structuredClone(SAMPLE);
   };
-  let db = load();
+
+  /* ---------- 서버 모드: 구글 Apps Script(질문방과 같은 서버)에 저장 → 모든 기기가 같은 화면 ----------
+   * 열 때는 지난번에 받아 둔 내용(CACHE)을 먼저 보여 주고, 서버에서 새 내용이 오면 다시 그립니다.
+   * 고치면 잠깐 모았다가(0.7초) 서버로 보냅니다. */
+  const CACHE = 'esr-site-cache';
+  const PWK = 'esr-qna-pw'; // 서버 관리자 비밀번호 (질문방·학습지와 같음)
+  const canServer = typeof QnaAPI !== 'undefined' && QnaAPI.mode !== 'off';
+  let mode = 'preview', db = null, rev = 0, serverEmpty = false;
+  let hooks = {};
   let serverMats = [];
-  // 저장 공간이 꽉 차면 메모리의 데이터를 저장된 상태로 되돌리고 오류를 알립니다.
+
+  const siteOf = (d) => { const config = { ...d.config }; delete config.adminPassword; return { config, items: d.items, added: d.added }; };
+  const fromSite = (data) => {
+    const d = structuredClone(data);
+    d.config = { ...structuredClone(SAMPLE.config), ...d.config };
+    d.items = d.items || []; d.results = [];
+    migrate(d);
+    return d;
+  };
+  const writeCache = (r) => { try { localStorage.setItem(CACHE, JSON.stringify(r)); } catch (e) { /* 공간 부족은 무시 */ } };
+  const apply = (r) => {
+    mode = 'server'; rev = Number(r.rev) || 0; serverEmpty = !r.data;
+    db = r.data ? fromSite(r.data) : loadLocal(); // 서버가 비어 있으면 일단 이 브라우저 내용(처음엔 예시)
+  };
+
+  let timer = null, pushing = false, again = false, dirty = false;
+  const state = (s, msg) => hooks.onSaveState && hooks.onSaveState(s, msg);
+  async function push() {
+    if (pushing) { again = true; return; }
+    const pw = sessionStorage.getItem(PWK);
+    if (!pw) return state('error', '관리자 로그인이 풀렸어요. 다시 로그인한 뒤 고쳐 주세요.');
+    pushing = true;
+    try {
+      const data = siteOf(db);
+      const r = await QnaAPI.call('adminSiteSave', { pw, data, baseRev: rev });
+      rev = r.rev; serverEmpty = false;
+      writeCache({ rev, data });
+      if (!again) { dirty = false; state('saved'); }
+    } catch (e) {
+      state('error', e.message === 'CONFLICT' ? '다른 기기에서 먼저 고쳐졌어요. 새로고침(F5)한 뒤 다시 고쳐 주세요.'
+        : e.auth ? '관리자 비밀번호가 맞지 않아요. 다시 로그인해 주세요.' : '서버에 저장하지 못했어요. (' + (e.message || '연결 오류') + ')');
+    } finally {
+      pushing = false;
+      if (again) { again = false; push(); }
+    }
+  }
+  window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  // 저장: 미리보기는 localStorage, 서버 모드는 서버로
   const save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(db)); }
-    catch (e) { db = load(); throw new Error('STORAGE_FULL'); }
+    if (mode !== 'server') {
+      try { localStorage.setItem(KEY, JSON.stringify(db)); }
+      catch (e) { db = loadLocal(); throw new Error('STORAGE_FULL'); }
+      return;
+    }
+    dirty = true; state('saving');
+    clearTimeout(timer); timer = setTimeout(push, 700);
   };
   const uid = () => Math.random().toString(36).slice(2, 9);
 
   return {
-    mode: 'preview',
+    get mode() { return mode; },
+    // 처음 한 번: 서버에서 사이트 내용 받기. onRemote = 서버의 새 내용이 왔을 때, onSaveState = 저장 상태
+    async init(h = {}) {
+      hooks = h;
+      if (!canServer) { db = loadLocal(); return; }
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (e) { cached = null; }
+      const fetching = QnaAPI.call('site');
+      if (cached && cached.data) {
+        apply(cached);
+        fetching.then((r) => {
+          writeCache(r);
+          if (dirty || (Number(r.rev) === rev && !!r.data)) return; // 그대로거나, 고치는 중이면 덮어쓰지 않음
+          apply(r); hooks.onRemote && hooks.onRemote();
+        }).catch(() => { /* 서버에 못 닿으면 받아 둔 내용으로 */ });
+        return;
+      }
+      try { const r = await fetching; writeCache(r); apply(r); }
+      catch (e) { mode = 'preview'; db = loadLocal(); } // 서버가 아직 이 기능을 모르면(새 버전 배포 전) 예전처럼
+    },
     async getConfig() { return structuredClone(db.config); },
     async saveConfig(cfg) { db.config = { ...db.config, ...cfg }; save(); },
     // 학습지는 「수업자료」 맨 앞에 붙입니다. 학생 기기에서도 똑같이 보입니다.
@@ -131,10 +206,24 @@ const Store = (() => {
       [db.items[a], db.items[b]] = [db.items[b], db.items[a]];
       save();
     },
-    async submitResult(r) { db.results.push({ ...r, time: new Date().toISOString() }); save(); },
-    async getResults() { return structuredClone(db.results); },
+    async submitResult(r) {
+      if (mode === 'server') return QnaAPI.call('quizSubmit', { result: r });
+      db.results.push({ ...r, time: new Date().toISOString() }); save();
+    },
+    async getResults() {
+      if (mode === 'server') return QnaAPI.call('adminResults', { pw: sessionStorage.getItem(PWK) });
+      return structuredClone(db.results);
+    },
     async clearResults() { db.results = []; save(); },
-    async checkAdmin(pw) { return pw === db.config.adminPassword; },
+    // 서버 모드: Apps Script에 적은 비밀번호로 확인. 서버가 비어 있으면 지금 보이는 내용으로 서버를 시작합니다.
+    async checkAdmin(pw) {
+      if (mode !== 'server') return pw === db.config.adminPassword;
+      try { await QnaAPI.call('adminCheck', { pw }); }
+      catch (e) { if (e.auth) return false; throw e; }
+      sessionStorage.setItem(PWK, pw);
+      if (serverEmpty) { dirty = true; await push(); }
+      return true;
+    },
     async resetAll() { db = structuredClone(SAMPLE); save(); },
   };
 })();

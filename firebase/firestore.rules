@@ -1,0 +1,105 @@
+rules_version = '2';
+// 재학쌤의 독한 지구과학 공부방 — Firestore 보안 규칙
+// 화면 코드가 아니라 구글 서버가 확인하는 규칙이에요. 여기서 막힌 읽기·쓰기는 누구도(개발자 도구로도) 할 수 없어요.
+// ⚠️ 아래 TEACHER_EMAIL 을 선생님 학교 계정 주소로 바꿔서 Firebase 콘솔 → Firestore → 규칙에 붙여 넣으세요.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function em() { return request.auth.token.email.lower(); }
+    // 선생님(관리자)
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email_verified == true && em() in ['TEACHER_EMAIL'];
+    }
+    // 학교 구글 계정(@doksan.hs.kr)으로 로그인한 학생
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true && em().matches('.*@doksan[.]hs[.]kr');
+    }
+    function me() { return request.auth.uid; }
+    function path(p) { return /databases/$(database)/documents/$(p); }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function filled(v, max) { return str(v, max) && v.size() > 0; }
+
+    // 선생님인지 확인하는 용도의 빈 문서 (선생님만 읽기 가능)
+    match /config/admin { allow read: if isAdmin(); allow write: if false; }
+
+    /* ---------- 사이트 내용: 누구나 보기, 선생님만 고치기 ---------- */
+    match /site/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /quizzes/{id} { allow read: if true; allow write: if isAdmin(); }   // 문제 (정답 없음)
+    // 정답·해설: 선생님, 또는 그 문제집을 제출한 학생만
+    match /answers/{quizId} {
+      allow read: if isAdmin() || (signedIn() && exists(path('subs/' + quizId + '_' + me())));
+      allow write: if isAdmin();
+    }
+
+    /* ---------- 학생 정보 (학번·이름, 마지막 질문·제출 시각) ---------- */
+    // 시각 칸: 그대로 두거나, 지금 시각으로 바꾸되 지난번보다 gap초 이상 지났을 때만 (연속으로 마구 보내기 막기)
+    function timeOk(f, gap) {
+      let d = request.resource.data;
+      let o = resource == null ? {} : resource.data;
+      return d.get(f, null) == o.get(f, null)
+        || (d.get(f, null) == request.time && (o.get(f, null) == null || request.time > o.get(f, null) + duration.value(gap, 's')));
+    }
+    match /users/{u} {
+      allow read: if isAdmin() || (signedIn() && u == me());
+      allow create, update: if signedIn() && u == me()
+        && request.resource.data.keys().hasOnly(['sid', 'name', 'email', 'lastAsk', 'lastSubmit'])
+        && request.resource.data.email == em()
+        && filled(request.resource.data.sid, 20) && filled(request.resource.data.name, 20)
+        && timeOk('lastAsk', 20) && timeOk('lastSubmit', 10);
+      allow delete: if isAdmin();
+    }
+
+    /* ---------- 질문방 ---------- */
+    match /boards/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /questions/{id} {
+      // 공개된 질문은 누구나, 내 질문은 나만, 선생님은 전부
+      allow read: if isAdmin() || resource.data.public == true || (signedIn() && resource.data.uid == me());
+      allow create: if isAdmin() || signedIn()
+        && request.resource.data.keys().hasOnly(['boardId', 'uid', 'title', 'body', 'images', 'createdAt', 'answer', 'answerImages', 'answeredAt', 'public'])
+        && request.resource.data.uid == me()
+        && request.resource.data.public == false && request.resource.data.answer == ''
+        && request.resource.data.answerImages.size() == 0 && request.resource.data.answeredAt == null
+        && request.resource.data.createdAt == request.time
+        && str(request.resource.data.title, 80) && str(request.resource.data.body, 3000)
+        && request.resource.data.images is list && request.resource.data.images.size() <= 3
+        && exists(path('boards/' + request.resource.data.boardId))
+        && getAfter(path('users/' + me())).data.lastAsk == request.time;   // 20초에 한 번까지
+      allow update, delete: if isAdmin();
+    }
+    // 질문한 학생의 학번·이름: 선생님만 보기 (질문과 같은 때에만 만들 수 있음)
+    match /qpriv/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() || signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'sid', 'name', 'email'])
+        && request.resource.data.uid == me() && request.resource.data.email == em()
+        && filled(request.resource.data.sid, 20) && filled(request.resource.data.name, 20)
+        && !exists(path('questions/' + id)) && getAfter(path('questions/' + id)).data.uid == me();
+      allow update, delete: if isAdmin();
+    }
+
+    /* ---------- 문제 풀이 결과 ---------- */
+    match /results/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() || signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'sid', 'name', 'quizId', 'quizTitle', 'answers', 'total', 'time'])
+        && request.resource.data.uid == me() && request.resource.data.email == em()
+        && request.resource.data.time == request.time
+        && filled(request.resource.data.sid, 20) && filled(request.resource.data.name, 20)
+        && filled(request.resource.data.quizId, 40) && str(request.resource.data.quizTitle, 100)
+        && request.resource.data.answers is list && request.resource.data.answers.size() <= 200
+        && request.resource.data.total is int
+        && getAfter(path('users/' + me())).data.lastSubmit == request.time;   // 10초에 한 번까지
+      allow update, delete: if isAdmin();
+    }
+    // 제출 표시 (문제집id_학생uid): 결과와 같은 때에만 만들 수 있고, 이게 있어야 정답·해설을 볼 수 있음
+    match /subs/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == me());
+      allow create, update: if signedIn()
+        && id == request.resource.data.quizId + '_' + me()
+        && request.resource.data.keys().hasOnly(['uid', 'quizId', 'at'])
+        && request.resource.data.uid == me() && request.resource.data.at == request.time
+        && getAfter(path('users/' + me())).data.lastSubmit == request.time;
+      allow delete: if isAdmin();
+    }
+  }
+}

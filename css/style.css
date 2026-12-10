@@ -487,3 +487,6 @@ details.qa[open] summary { border-bottom: 1px dashed var(--line); }
 .mat-main .tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .mat-tools { display: flex; gap: 6px; flex: 0 0 auto; }
 @media (max-width: 640px) { .mat-row { flex-wrap: wrap; } .mat-tools { width: 100%; justify-content: flex-end; } }
+/* ---------- 학교 계정 로그인 줄 ---------- */
+.who-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 14px; border-radius: 12px; background: #f3f6fb; border: 1px solid var(--line); }
+.who-line .btn { margin-left: auto; }

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>Firebase 판 시험 환경</title>
+<style>body{margin:0;font:14px sans-serif}#bar{padding:8px 12px;background:#26303D;color:#fff;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+iframe{width:100%;height:calc(100vh - 46px);border:0}#st{opacity:.8}</style></head>
+<body>
+<div id="bar"><b>Firebase 판 시험 환경</b><span>실제 fb.js + 가짜 Firestore(보안 규칙 흉내)</span>
+<label>로그인 창에서 고를 계정 <select id="u"></select></label><span id="st"></span><button id="rs">데이터 비우기</button></div>
+<iframe id="f"></iframe>
+<script>
+// 선생님 = teacher@doksan.hs.kr (규칙의 TEACHER_EMAIL 자리)
+const USERS = ['teacher@doksan.hs.kr', '10203@doksan.hs.kr', '10204@doksan.hs.kr', 'someone@gmail.com'];
+window.__NEXT = USERS[1]; window.__USER = null;
+u.innerHTML = USERS.map(e => `<option ${e === window.__NEXT ? 'selected' : ''}>${e}</option>`).join('');
+u.onchange = () => { window.__NEXT = u.value; };
+const show = () => { st.textContent = '지금 로그인: ' + (window.__USER || '(없음)') + ' · 읽기 ' + (window.__READS || 0) + '회 · 거부 ' + (window.__DENIED || []).length + '건'; };
+window.__onUser = show; setInterval(show, 1000);
+async function load(hash) {
+  window.__NOTIFY = [];
+  const html = await (await fetch('/index.html', { cache: 'no-store' })).text();
+  const fake = '/dev/fake-fb.js?' + Date.now();
+  const map = { imports: Object.fromEntries(['app', 'auth', 'firestore'].map(k => ['https://www.gstatic.com/firebasejs/11.0.2/firebase-' + k + '.js', fake])) };
+  f.srcdoc = html.replace('<head>', '<head><base href="/"><script type="importmap">' + JSON.stringify(map) + '<\/script>');
+}
+rs.onclick = () => { window.__DB = null; window.__DENIED = []; window.__READS = 0; window.__USER = null; load(); };
+load();
+</script>
+</body></html>

@@ -7,7 +7,7 @@
 const QNA_URL = 'https://script.google.com/macros/s/AKfycbyOBIcsPWBTXoObljNWFn9q_rJpASZ-PG7fXFdgknvNdkOKc11i20Z4MutCOXxjTVX-/exec';
 
 const QnaAPI = (() => {
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(document.baseURI).hostname); // 시험 환경(dev/fb-test.html)도 내 컴퓨터로 봄
   // 내 컴퓨터에서 localStorage 'esr-mock' = '1' 이면 실제 서버 대신 가짜 서버로 시험해요.
   const forceMock = local && localStorage.getItem('esr-mock') === '1';
   const mode = forceMock ? 'mock' : QNA_URL ? 'server' : local ? 'mock' : 'off';
@@ -138,7 +138,12 @@ const QnaAPI = (() => {
     return JSON.parse(JSON.stringify(out));
   }
 
-  const call = (action, data = {}) => (mode === 'server' ? remote(action, data) : mode === 'mock' ? mock(action, data) : Promise.reject(new Error('질문방이 아직 준비 중이에요')));
+  // 예전 서버(구글 Apps Script): 학습지 PDF는 계속 여기에 저장해요.
+  const old = (action, data = {}) => (mode === 'server' ? remote(action, data) : mode === 'mock' ? mock(action, data) : Promise.reject(new Error('질문방이 아직 준비 중이에요')));
+  // 질문방은 Firebase로 옮겼어요. (js/fb.js) Firebase를 못 불러온 경우에만 예전 서버로.
+  const FB_ACTIONS = ['boards', 'publicList', 'ask', 'mine', 'image', 'adminBoardSave', 'adminBoardMove', 'adminBoardDelete',
+    'adminList', 'adminAnswer', 'adminPublic', 'adminDelete'];
+  const call = (action, data = {}) => (window.FB && FB_ACTIONS.includes(action) ? window.FB.qna(action, data) : old(action, data));
 
   /* 사진은 한 번 받으면 기억해 둡니다 */
   const imgCache = new Map();
@@ -148,5 +153,5 @@ const QnaAPI = (() => {
     return imgCache.get(key);
   }
 
-  return { mode, call, image, mockPassword: MOCK_PW };
+  return { mode, call, old, image, mockPassword: MOCK_PW };
 })();

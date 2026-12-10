@@ -22,7 +22,8 @@
   let currentDraw = null;   // 지금 화면을 다시 그리는 함수
   let pendingEdit = null;   // 다시 그린 뒤 곧바로 편집을 시작할 칸 (선택자)
 
-  const isAdmin = () => sessionStorage.getItem('esr-admin') === '1';
+  // Firebase 모드에서는 구글 계정이 실제로 선생님 계정이어야 관리자예요.
+  const isAdmin = () => sessionStorage.getItem('esr-admin') === '1' && (!Store.fb || !!(window.FB && window.FB.isAdmin));
   const editing = () => isAdmin() && sessionStorage.getItem('esr-view') !== 'student';
 
   /* ---------- 공통 도구 ---------- */
@@ -78,7 +79,7 @@
       inp.click();
     });
   }
-  function resizeImage(file, max = 1000) {
+  function resizeImage(file, max = 1000, quality = 0.82) {
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
@@ -89,7 +90,7 @@
         g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
         g.drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(img.src);
-        resolve(c.toDataURL('image/jpeg', 0.82));
+        resolve(c.toDataURL('image/jpeg', quality));
       };
       img.onerror = () => reject(new Error('그림을 읽을 수 없어요'));
       img.src = URL.createObjectURL(file);
@@ -213,6 +214,7 @@
     $('#ab-logout').onclick = () => {
       sessionStorage.removeItem('esr-admin'); sessionStorage.removeItem('esr-view'); sessionStorage.removeItem('esr-qna-pw');
       QS = null;
+      if (Store.fb && window.FB) window.FB.signOut(); // 같이 쓰는 기기에 선생님 계정이 남지 않게
       applyChrome();
       if (location.hash.startsWith('#/admin')) location.hash = '#/'; else rerender();
     };
@@ -309,10 +311,11 @@
     };
   }
 
+  const qCount = (i) => (Array.isArray(i.questions) ? i.questions.length : Number(i.qcount) || 0);
   function cardHTML(i, sec) {
     let href = '', ext = false, foot = '', badge = KIND_LABEL[sec.kind];
     if (sec.kind === 'quiz') {
-      href = `#/quiz/${i.id}`; foot = `문제 풀기 · ${(i.questions || []).length}문항`;
+      href = `#/quiz/${i.id}`; foot = `문제 풀기 · ${qCount(i)}문항`;
     } else if (i.url) {
       href = i.url; ext = /^https?:\/\//i.test(i.url); // 공부방 안의 페이지는 같은 탭, 바깥 사이트는 새 탭
       foot = i.fixed ? '학습지 보기 · 저장하기' : sec.kind === 'file' ? '자료 열기' : '시뮬레이션 열기';
@@ -337,7 +340,7 @@
     const subj = i.subjects || [];
     let foot;
     if (sec.kind === 'quiz') {
-      foot = `<a class="btn small primary" href="#/quiz/${i.id}">✏️ 문제 편집하기 · ${(i.questions || []).length}문항</a>`;
+      foot = `<a class="btn small primary" href="#/quiz/${i.id}">✏️ 문제 편집하기 · ${qCount(i)}문항</a>`;
     } else {
       foot = `<div class="edit-link">
         ${sec.kind === 'file' ? `<select class="mini-select" data-ct="fileType">${['PDF', 'HWP', 'PPT', '영상', '링크', '기타'].map(t => `<option ${t === i.fileType ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
@@ -549,6 +552,13 @@
   function drawQuiz(id) {
     const quiz = items.find(i => i.id === id);
     if (!quiz) { app.innerHTML = `<div class="empty" style="margin-top:40px">문제집을 찾을 수 없어요. <a href="#/">처음으로</a></div>`; return; }
+    // 학생: 문제집을 처음 열 때 문제를 받아 옴 (Firebase)
+    if (!Array.isArray(quiz.questions)) {
+      app.innerHTML = '<div class="empty" style="margin-top:40px">문제를 불러오는 중…</div>';
+      Store.ensureQuiz(id).then(async () => { items = await Store.getItems(); if (location.hash === '#/quiz/' + id) drawQuiz(id); })
+        .catch(() => { app.innerHTML = `<div class="empty" style="margin-top:40px">문제를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요. <a href="#/">처음으로</a></div>`; });
+      return;
+    }
     const sec = sectionById(quiz.section);
     const qs = quiz.questions || [];
     const ed = editing();
@@ -588,6 +598,7 @@
 
     /* 1쪽: 학번·이름 */
     function intro() {
+      if (Store.fb && !isAdmin()) return fbIntro();
       const d = readDraft();
       app.innerHTML = `
         <div class="narrow">
@@ -626,6 +637,49 @@
       };
       $('#start').onclick = start;
       $('#sname').onkeydown = (e) => { if (e.key === 'Enter') start(); };
+    }
+
+    /* Firebase 모드의 1쪽: 학교 계정으로 로그인하고 시작 (학번·이름은 계정에 저장된 것) */
+    function fbIntro() {
+      const FB = window.FB, d = readDraft();
+      const p = FB.user && FB.profile;
+      const mine = d && p && d.sid === p.sid ? d : null; // 다른 학생이 이 기기에서 풀던 기록은 쓰지 않음
+      app.innerHTML = `
+        <div class="narrow">
+          <div class="page-head">${backLink}</div>
+          ${header}
+          ${quiz.desc ? `<p class="quiz-desc">${esc(quiz.desc)}</p>` : ''}
+          <div class="panel">
+            ${!qs.length ? '<div class="empty">아직 문항이 없어요.</div>' : !p ? `
+              <p style="margin-top:0">문제를 풀고 제출하려면 <b>학교 구글 계정</b>으로 로그인해 주세요.</p>
+              <button class="btn primary wide" id="login">🏫 학교 계정으로 로그인하고 시작하기</button>
+              <p class="edit-hint" style="text-align:center;margin:10px 0 0">처음 한 번만 학번·이름을 적으면 돼요</p>` : `
+              ${whoLine()}
+              ${mine ? `
+                <div class="notice">
+                  <div>📌 풀던 기록이 있어요. <span class="sub">${mine.answers.filter(a => a !== '').length} / ${qs.length}문항 풀었어요</span></div>
+                  <div class="notice-actions">
+                    <button class="btn primary" id="resume">이어서 풀기</button>
+                    <button class="btn" id="fresh">처음부터 풀기</button>
+                  </div>
+                </div>` : '<button class="btn primary wide" id="start">시작하기 →</button>'}`}
+          </div>
+        </div>`;
+      if (!qs.length) return;
+      if (!p) {
+        $('#login').onclick = async (e) => {
+          e.currentTarget.disabled = true;
+          try { await studentLogin(); } catch (err) { if (err.message) toast(err.message); }
+          fbIntro();
+        };
+        return;
+      }
+      wireWho(app, fbIntro);
+      const begin = (answers, page) => { Object.assign(QS, { sid: p.sid, name: p.name, answers }); go(page); };
+      if (mine) {
+        $('#resume').onclick = () => begin(mine.answers, Math.min(Math.max(1, Number(mine.page) || 1), qs.length));
+        $('#fresh').onclick = () => { localStorage.removeItem(DKEY); begin(qs.map(() => ''), 1); };
+      } else $('#start').onclick = () => begin(qs.map(() => ''), 1);
     }
 
     /* 편집 모드의 1쪽 */
@@ -704,11 +758,29 @@
     async function submit() {
       const blanks = QS.answers.map((a, k) => (String(a).trim() === '' ? k + 1 : 0)).filter(Boolean);
       if (blanks.length && !confirm(`아직 풀지 않은 문제가 있어요: ${blanks.join(', ')}번\n그래도 제출할까요?`)) return;
+      // Firebase 모드(학생): 답안을 먼저 보내고, 그다음에 정답·해설을 받아 채점해요. (점수는 선생님 화면에서 답안으로 다시 계산)
+      if (Store.fb && !isAdmin()) {
+        const btn = $('#submit'); if (btn) { btn.disabled = true; btn.textContent = '제출하는 중…'; }
+        try {
+          const keys = await Store.submitQuiz({ quizId: quiz.id, quizTitle: quiz.title, total: qs.length,
+            answers: qs.map((q, k) => String(QS.answers[k]).trim()) });
+          qs.forEach((q, k) => Object.assign(q, keys[k] || {}));
+        } catch (err) {
+          toast(err.message || '제출하지 못했어요. 잠시 뒤 다시 해 주세요.', 6000);
+          if (btn) { btn.disabled = false; btn.textContent = '제출하기 ✓'; }
+          return;
+        }
+        const ok = qs.map((q, k) => String(QS.answers[k]).trim() !== '' && isCorrect(q, QS.answers[k]));
+        QS.result = { ok, score: ok.filter(Boolean).length };
+        localStorage.removeItem(DKEY);
+        QS.page = 'result'; drawQuiz(id); window.scrollTo(0, 0);
+        return;
+      }
       const ok = qs.map((q, k) => String(QS.answers[k]).trim() !== '' && isCorrect(q, QS.answers[k]));
       QS.result = { ok, score: ok.filter(Boolean).length };
       localStorage.removeItem(DKEY);
       QS.page = 'result'; drawQuiz(id); window.scrollTo(0, 0);
-      if (isAdmin()) return; // 선생님이 학생 화면으로 풀어 본 결과는 저장하지 않음
+      if (isAdmin() || Store.fb) return; // 선생님이 학생 화면으로 풀어 본 결과는 저장하지 않음
       try {
         await Store.submitResult({
           quizId: quiz.id, quizTitle: quiz.title, sid: QS.sid, name: QS.name, score: QS.result.score, total: qs.length,
@@ -843,6 +915,7 @@
   }
 
   function renderLogin() {
+    if (Store.fb) return renderGoogleLogin();
     app.innerHTML = `
       <div class="narrow" style="max-width:420px">
         <div class="page-head"><h2>관리자 로그인</h2></div>
@@ -866,6 +939,76 @@
       } else { toast('비밀번호가 맞지 않아요'); $('#pw').select(); }
     };
   }
+
+  // Firebase 모드: 선생님 구글 계정으로 로그인
+  function renderGoogleLogin() {
+    const FB = window.FB, u = FB.user;
+    app.innerHTML = `
+      <div class="narrow" style="max-width:440px">
+        <div class="page-head"><h2>관리자 로그인</h2></div>
+        <div class="panel">
+          ${u && FB.isAdmin ? `<p>선생님 계정 <b>${esc(u.email)}</b>(으)로 로그인되어 있어요.</p>
+            <button class="btn primary wide" id="g-enter">✏️ 편집 모드로 들어가기</button>`
+          : `${u ? `<p class="edit-hint">지금 <b>${esc(u.email)}</b>(으)로 로그인되어 있어요. 이 계정은 관리자가 아니에요.</p>` : ''}
+            <button class="btn primary wide" id="g-login">🔑 선생님 구글 계정으로 로그인</button>`}
+          <p class="edit-hint" style="margin:12px 0 0">들어가면 사이트가 편집 모드로 열려요. 고친 내용은 바로 모든 학생 화면에 반영돼요.</p>
+        </div>
+      </div>`;
+    const enter = async (btn) => {
+      btn.disabled = true;
+      try {
+        if (!(await Store.adminSignIn())) { toast('관리자 계정이 아니에요. 선생님 계정으로 로그인해 주세요.'); return renderGoogleLogin(); }
+      } catch (e) { btn.disabled = false; return toast(e.message || '로그인하지 못했어요'); }
+      sessionStorage.setItem('esr-admin', '1'); sessionStorage.setItem('esr-view', 'edit');
+      await refresh(); location.hash = '#/';
+      toast('편집 모드예요. 글자를 누르면 바로 고칠 수 있어요');
+    };
+    if ($('#g-enter')) $('#g-enter').onclick = (e) => enter(e.currentTarget);
+    if ($('#g-login')) $('#g-login').onclick = async (e) => {
+      const btn = e.currentTarget;
+      if (u && !FB.isAdmin) await FB.signOut(); // 학생 계정으로 로그인돼 있으면 바꾸기
+      enter(btn);
+    };
+  }
+
+  /* ---------- 학생 로그인 (질문하기·문제 제출만) ----------
+   * 학교 구글 계정으로 로그인하고, 처음 한 번 학번·이름을 적어요. 성공하면 { sid, name, email } */
+  async function studentLogin() {
+    const FB = window.FB;
+    if (!FB.user || (!FB.isSchool(FB.user.email) && !FB.isAdmin)) await FB.signIn();
+    if (FB.profile) return FB.profile;
+    if (FB.isAdmin && !FB.isSchool(FB.user.email)) return { sid: '선생님', name: '선생님', email: FB.user.email };
+    return new Promise((resolve, reject) => {
+      const box = openModal(`
+        <h3>처음 한 번만 적어 주세요</h3>
+        <p class="edit-hint" style="margin-top:-8px">${esc(FB.user.email)} 계정에 저장돼요. 다음부터는 묻지 않아요.</p>
+        <form id="pf">
+          <div class="row">
+            <div class="field"><label for="p-sid">학번</label><input class="input" id="p-sid" inputmode="numeric" placeholder="예: 10203" maxlength="20"></div>
+            <div class="field"><label for="p-name">이름</label><input class="input" id="p-name" placeholder="이름" maxlength="20" value="${esc(FB.user.name || '')}"></div>
+          </div>
+          <div class="modal-actions"><button type="button" class="btn" id="p-cancel">취소</button><button class="btn primary">저장</button></div>
+        </form>`);
+      $('#p-sid', box).focus();
+      $('#p-cancel', box).onclick = () => { closeModal(); reject(new Error('학번과 이름을 적어야 질문하거나 제출할 수 있어요')); };
+      $('#pf', box).onsubmit = async (e) => {
+        e.preventDefault();
+        const sid = $('#p-sid', box).value.trim(), name = $('#p-name', box).value.trim();
+        if (!sid || !name) return toast('학번과 이름을 적어 주세요');
+        try { const p = await FB.saveProfile({ sid, name }); closeModal(); resolve(p); }
+        catch (err) { toast(err.message || '저장하지 못했어요'); }
+      };
+    });
+  }
+  // 로그인 상태 한 줄 (학생 화면)
+  const whoLine = () => {
+    const FB = window.FB, p = FB.profile;
+    return `<div class="who-line">🏫 <b>${esc(p ? `${p.name} (${p.sid})` : FB.user.email)}</b> <span class="edit-hint">${esc(FB.user.email)}</span>
+      <button type="button" class="btn small" data-who="switch">다른 계정</button></div>`;
+  };
+  const wireWho = (root, redraw) => root.querySelectorAll('[data-who="switch"]').forEach(b => (b.onclick = async () => {
+    await window.FB.signOut(); redraw();
+  }));
 
   function adminSettings() {
     const body = $('#admin-body');
@@ -891,7 +1034,18 @@
         <h3 style="margin-top:0">처음 상태로 되돌리기</h3>
         <p class="edit-hint" style="margin-top:-6px">모든 카드·문제·설정·학생 결과가 지워지고 처음 예시로 돌아가요.</p>
         <button class="btn small danger" id="reset">모든 데이터 예시로 되돌리기</button>
+      </div>` : ''}
+      ${Store.fb ? `<div class="panel">
+        <h3 style="margin-top:0">예전 질문방·결과 가져오기</h3>
+        <p class="edit-hint" style="margin-top:-6px">구글 시트(Apps Script)에 쌓여 있던 질문·답변·사진과 문제 풀이 결과를 Firebase로 옮겨요.
+          예전 관리자 비밀번호가 필요해요. 여러 번 눌러도 같은 질문이 두 번 생기지 않아요. (예전 데이터는 지워지지 않아요)</p>
+        <div class="row" style="align-items:center">
+          <input class="input" id="imp-pw" type="password" placeholder="예전 관리자 비밀번호" autocomplete="off" style="max-width:240px">
+          <button class="btn primary small" id="imp-go" style="flex:0 0 auto">가져오기</button>
+        </div>
+        <p class="edit-hint" id="imp-st" style="margin:10px 0 0"></p>
       </div>` : ''}`;
+    if ($('#imp-go')) $('#imp-go').onclick = (e) => importOld(e.currentTarget, $('#imp-pw').value.trim(), $('#imp-st'));
     const lines = (v) => v.split('\n').map(s => s.trim()).filter(Boolean);
     $('#save-filters').onclick = () => updateConfig(c => { c.units = lines($('#c-units').value); c.subjects = lines($('#c-subjects').value); });
     $('#save-pw') && ($('#save-pw').onclick = () => {
@@ -904,14 +1058,57 @@
     });
   }
 
+  // 예전 서버(Apps Script) → Firebase. 질문은 하나씩 보내서(사진 때문에) 하나가 실패해도 나머지는 옮겨져요.
+  async function importOld(btn, pw, st) {
+    if (!pw) return toast('예전 관리자 비밀번호를 적어 주세요');
+    const say = (t) => (st.textContent = t);
+    btn.disabled = true;
+    try {
+      say('예전 서버에서 목록을 받는 중…');
+      const [boards, list, results] = await Promise.all([QnaAPI.old('boards'), QnaAPI.old('adminList', { pw }), QnaAPI.old('adminResults', { pw })]);
+      const pubCount = (bid) => list.filter(q => q.boardId === bid && q.public).length;
+      await window.FB.importData({ boards: boards.map(b => ({ ...b, publicCount: pubCount(b.id) })) });
+      let ok = 0, bad = 0;
+      // 사진은 Firestore 한 문서(1MB)에 들어가게 다시 줄여요
+      const shrink = async (src) => resizeImage(new File([await (await fetch(src)).blob()], 'p.jpg', { type: 'image/jpeg' }), 1200, 0.72);
+      const pics = async (q, kind, n) => { const out = []; for (let i = 0; i < n; i++) out.push(await shrink(await QnaAPI.old('image', { qid: q.id, kind, idx: i, pw }))); return out; };
+      for (const q of list) {
+        say(`질문 옮기는 중… ${ok + bad + 1} / ${list.length}`);
+        try {
+          const imageData = await pics(q, 'q', q.images || 0), answerImageData = await pics(q, 'a', q.answerImages || 0);
+          await window.FB.importData({ questions: [{ ...q, imageData, answerImageData }] });
+          ok++;
+        } catch (e) { bad++; console.warn('질문 옮기기 실패', q.id, e); }
+      }
+      say('문제 풀이 결과 옮기는 중…');
+      await window.FB.importData({ results });
+      say(`끝났어요. 게시판 ${boards.length}개, 질문 ${ok}개${bad ? `(실패 ${bad}개 · 다시 누르면 다시 시도해요)` : ''}, 결과 ${results.length}건을 옮겼어요.`);
+    } catch (e) {
+      say('');
+      toast(e.message || '가져오지 못했어요', 6000);
+    } finally { btn.disabled = false; }
+  }
+
   async function adminResults() {
-    const results = (await Store.getResults()).reverse();
+    const body0 = $('#admin-body'); body0.innerHTML = '<div class="empty">불러오는 중…</div>';
+    let results;
+    try { results = (await Store.getResults()).reverse(); }
+    catch (e) { body0.innerHTML = `<div class="empty">${esc(e.message || '결과를 불러오지 못했어요')}</div>`; return; }
+    // Firebase 모드: 학생이 보낸 답안을 지금 정답으로 다시 채점해요. (학생 화면의 점수는 믿지 않음)
+    if (Store.fb) results = results.map(r => {
+      if (r.score !== undefined) return r; // 예전 서버에서 옮겨 온 결과
+      const quiz = items.find(i => i.id === r.quizId), qs = (quiz && quiz.questions) || [];
+      const raw = r.answers || [];
+      const score = qs.reduce((n, q, k) => n + (String(raw[k] ?? '').trim() !== '' && isCorrect(q, raw[k]) ? 1 : 0), 0);
+      const answers = raw.map((a, k) => (qs[k] && qs[k].type === 'mc' && a !== '' ? `${Number(a) + 1}번` : a));
+      return { ...r, score, answers, total: r.total || qs.length };
+    });
     const quizzes = [...new Map(results.map(r => [r.quizId, r.quizTitle])).entries()];
     const body = $('#admin-body');
     let sel = 'all';
     const draw = () => {
       const rows = results.filter(r => sel === 'all' || r.quizId === sel);
-      const avg = rows.length ? (rows.reduce((a, r) => a + r.score / r.total, 0) / rows.length * 100).toFixed(0) : '-';
+      const avg = rows.length ? (rows.reduce((a, r) => a + (r.total ? r.score / r.total : 0), 0) / rows.length * 100).toFixed(0) : '-';
       body.innerHTML = `
         <div class="panel">
           <div class="toolbar" style="margin-bottom:12px">
@@ -1069,7 +1266,100 @@
     if ($('#lq')) $('#lq').oninput = (e) => { qnaState.listQ = e.target.value; draw(); };
   }
 
+  // 로그인이 필요한 탭에서 보여 줄 안내
+  function loginPanel(body, text, redraw) {
+    body.innerHTML = `<div class="panel" style="text-align:center">
+      <p style="margin-top:0">${text}</p>
+      <button class="btn primary wide" id="q-login">🏫 학교 계정으로 로그인</button>
+      <p class="edit-hint" style="margin:10px 0 0">처음 한 번만 학번·이름을 적으면 돼요. 학번·이름은 선생님만 볼 수 있어요.</p></div>`;
+    $('#q-login').onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      try { await studentLogin(); } catch (err) { if (err.message) toast(err.message); }
+      redraw();
+    };
+  }
+
+  /* Firebase 모드: 질문하기 (학교 계정) */
+  function qnaAskFB(body, board) {
+    const FB = window.FB;
+    if (!FB.user || !FB.profile) return loginPanel(body, '질문하려면 <b>학교 구글 계정</b>으로 로그인해 주세요.', () => qnaAskFB(body, board));
+    if (!qnaState.draft || qnaState.draft.boardId !== board.id) qnaState.draft = { boardId: board.id, title: '', body: '', images: [] };
+    const D = qnaState.draft;
+    const draw = () => {
+      body.innerHTML = `
+        <form class="panel qna-form" id="ask">
+          <div class="notice">🔒 질문은 <b>선생님만</b> 볼 수 있어요. 학번·이름은 다른 친구들에게 보이지 않아요.<br>
+            선생님이 답변한 뒤, 다른 친구들에게도 도움이 되는 질문은 <b>이름 없이</b> ‘공개된 질문’에 올라갈 수 있어요.</div>
+          ${whoLine()}
+          <div class="field"><label for="a-title">제목</label><input class="input" id="a-title" placeholder="예: 엘니뇨 때 동태평양 기압이 왜 낮아지나요?" value="${esc(D.title)}" maxlength="80"></div>
+          <div class="field"><label for="a-body">질문 내용</label><textarea class="input" id="a-body" rows="6" placeholder="궁금한 내용을 자유롭게 적어 주세요. 문제 번호나 교과서 쪽수를 적어 주면 더 좋아요." maxlength="3000">${esc(D.body)}</textarea></div>
+          <div class="field"><label>사진 첨부 <span class="edit-hint">(선택, 3장까지 · 문제나 필기를 찍어 올려도 돼요)</span></label>
+            <div class="qa-imgs">${D.images.map((src, k) => `<span class="qa-img thumb"><img src="${esc(src)}" alt=""><button type="button" class="x-btn" data-rm="${k}" title="사진 빼기">✕</button></span>`).join('')}
+              ${D.images.length < 3 ? '<button type="button" class="add-slot qa-add" id="a-img">📷 사진 넣기</button>' : ''}</div></div>
+          <button class="btn primary wide" id="a-send">질문 보내기 ✉️</button>
+        </form>`;
+      const keep = () => { D.title = $('#a-title').value; D.body = $('#a-body').value; };
+      wireWho(body, () => qnaAskFB(body, board));
+      body.querySelector('form').oninput = keep;
+      body.querySelectorAll('[data-rm]').forEach(b => (b.onclick = () => { keep(); D.images.splice(Number(b.dataset.rm), 1); draw(); }));
+      if ($('#a-img')) $('#a-img').onclick = async () => {
+        keep();
+        const file = await pickImage(); if (!file) return;
+        try { D.images.push(await resizeImage(file, 1200, 0.72)); } catch (e) { toast(e.message); } // 사진 3장이 한 문서(1MB)에 들어가게
+        draw();
+      };
+      $('#ask').onsubmit = async (e) => {
+        e.preventDefault(); keep();
+        if (!D.title.trim() && !D.body.trim() && !D.images.length) { toast('질문 내용을 적어 주세요'); $('#a-body').focus(); return; }
+        const btn = $('#a-send'); btn.disabled = true; btn.textContent = '보내는 중…';
+        try {
+          await QnaAPI.call('ask', { boardId: board.id, title: D.title.trim(), body: D.body.trim(), images: D.images });
+          qnaState.draft = null;
+          body.innerHTML = `
+            <div class="panel score-box qna-done">
+              <div style="font-size:40px">✉️</div>
+              <h3 style="margin:6px 0">질문을 보냈어요!</h3>
+              <p class="edit-hint">선생님이 답변하면 <b>🔑 내 질문</b>에서 볼 수 있어요. 다른 기기에서도 같은 학교 계정으로 로그인하면 보여요.</p>
+              <div class="q-buttons" style="justify-content:center">
+                <a class="btn" href="#/qna/${esc(board.id)}/ask" id="again">질문 더 하기</a>
+                <a class="btn primary" href="#/qna/${esc(board.id)}/mine">🔑 내 질문</a>
+              </div>
+            </div>`;
+          $('#again').onclick = (ev) => { ev.preventDefault(); qnaAskFB(body, board); };
+        } catch (err) {
+          toast(err.message || '보내지 못했어요. 잠시 후 다시 시도해 주세요.', 6000);
+          btn.disabled = false; btn.textContent = '질문 보내기 ✉️';
+        }
+      };
+    };
+    draw();
+  }
+
+  /* Firebase 모드: 내 질문 (로그인한 계정의 질문 전부) */
+  async function qnaMineFB(body) {
+    const FB = window.FB;
+    if (!FB.user) return loginPanel(body, '내 질문과 선생님 답변을 보려면 <b>학교 구글 계정</b>으로 로그인해 주세요.', () => qnaMineFB(body));
+    body.innerHTML = `${FB.profile ? whoLine() : ''}<div id="mine"><div class="empty">불러오는 중…</div></div>`;
+    wireWho(body, () => qnaMineFB(body));
+    let list;
+    try { list = await QnaAPI.call('mine'); }
+    catch (e) { $('#mine').innerHTML = `<div class="empty">${esc(e.message || '불러오지 못했어요. 잠시 후 다시 열어 주세요.')}</div>`; return; }
+    list.sort((a, b) => b.createdAt - a.createdAt);
+    $('#mine').innerHTML = list.length ? list.map(x => {
+      const st = x.public ? ['pub', '🌐 공개됨'] : x.answeredAt ? ['done', '✅ 답변 완료'] : ['wait', '⏳ 답변 기다리는 중'];
+      return `
+        <div class="panel qa mine">
+          <div class="qa-meta"><span class="st ${st[0]}">${st[1]}</span><span>${esc(x.boardTitle)}</span><span>${fmtDate(x.createdAt)}</span></div>
+          <h4>${esc(x.title || '(제목 없음)')}</h4>
+          ${x.body ? `<p>${multiline(x.body)}</p>` : ''}${imgSlots(x, 'q', x.images)}
+          ${x.answeredAt ? `<div class="qa-answer"><div class="qa-a-head">🧑‍🏫 선생님 답변</div>${x.answer ? `<p>${multiline(x.answer)}</p>` : ''}${imgSlots(x, 'a', x.answerImages)}</div>` : ''}
+        </div>`;
+    }).join('') : '<div class="empty">아직 보낸 질문이 없어요.</div>';
+    loadQnaImages($('#mine'));
+  }
+
   function qnaAsk(body, board) {
+    if (Store.fb) return qnaAskFB(body, board);
     const me = JSON.parse(localStorage.getItem('esr-student') || '{}');
     if (!qnaState.draft || qnaState.draft.boardId !== board.id) qnaState.draft = { boardId: board.id, sid: me.sid || '', name: me.name || '', title: '', body: '', images: [] };
     const D = qnaState.draft;
@@ -1130,6 +1420,7 @@
   }
 
   async function qnaMine(body) {
+    if (Store.fb) return qnaMineFB(body);
     const codes = myCodes();
     body.innerHTML = `
       <form class="panel code-form" id="cf">
@@ -1389,7 +1680,7 @@
   /* 관리자: 질문방 (게시판 만들기, 질문 확인·답변·전체 공개) */
   async function adminQna(body) {
     const PWK = 'esr-qna-pw';
-    const pw = sessionStorage.getItem(PWK);
+    const pw = Store.fb ? 'firebase' : sessionStorage.getItem(PWK); // Firebase 모드는 선생님 구글 로그인으로 확인
     if (QnaAPI.mode === 'off') {
       body.innerHTML = `<div class="panel"><h3 style="margin-top:0">질문방 서버가 아직 연결되지 않았어요</h3>
         <p>구글 시트에 Apps Script를 배포한 뒤, 받은 주소를 <code>js/qna-api.js</code>의 <code>QNA_URL</code>에 넣으면 연결돼요.</p></div>`;
@@ -1433,7 +1724,7 @@
       body.innerHTML = `
         <div class="panel">
           <div class="qa-admin-top"><h3 style="margin:0">📁 질문 게시판</h3><span style="flex:1"></span>
-            <button type="button" class="btn small" id="qlogout">질문방 로그아웃</button></div>
+            ${Store.fb ? '' : '<button type="button" class="btn small" id="qlogout">질문방 로그아웃</button>'}</div>
           <p class="edit-hint">시험마다 게시판을 만들어요. 학생 화면 ‘질문방’ 탭에 이 순서대로 보여요.</p>
           <div class="board-list">${boards.map((b, n) => `
             <div class="board-row" data-bid="${esc(b.id)}">
@@ -1465,7 +1756,7 @@
       const st = stOf(q);
       return `
         <div class="qa-admin" data-qid="${esc(q.id)}">
-          <div class="qa-meta"><span class="st ${st}">${STATUS[st]}</span><b>${esc(q.sid)} ${esc(q.name)}</b><span>${esc(bName(q.boardId))}</span><span>${fmtTime(q.createdAt)}</span><span class="code">번호 ${esc(q.code)}</span></div>
+          <div class="qa-meta"><span class="st ${st}">${STATUS[st]}</span><b>${esc(q.sid)} ${esc(q.name)}</b><span>${esc(bName(q.boardId))}</span><span>${fmtTime(q.createdAt)}</span>${q.code ? `<span class="code">번호 ${esc(q.code)}</span>` : ''}</div>
           <h4>${esc(q.title || '(제목 없음)')}</h4>
           ${q.body ? `<p>${multiline(q.body)}</p>` : ''}${imgSlots(q, 'q', q.images)}
           <div class="qa-answer edit">
@@ -1488,7 +1779,7 @@
     };
     const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (err) { toast(err.message || '실패했어요'); btn.disabled = false; } };
     function wire() {
-      $('#qlogout').onclick = () => { sessionStorage.removeItem(PWK); adminQna(body); };
+      if ($('#qlogout')) $('#qlogout').onclick = () => { sessionStorage.removeItem(PWK); adminQna(body); };
       $('#qb').onchange = (e) => { S.board = e.target.value; drawAll(); };
       $('#qst').onclick = (e) => { const b = e.target.closest('[data-st2]'); if (b) { S.status = b.dataset.st2; drawAll(); } };
       // 게시판 고치기
@@ -1530,7 +1821,7 @@
           if (act === 'img') return (async () => {
             if (keep.size + added.length >= 3) return toast('답변 사진은 3장까지예요');
             const file = await pickImage(); if (!file) return;
-            try { added.push(await resizeImage(file, 1600)); drawNew(); } catch (e) { toast(e.message); }
+            try { added.push(Store.fb ? await resizeImage(file, 1200, 0.72) : await resizeImage(file, 1600)); drawNew(); } catch (e) { toast(e.message); }
           })();
           busy(btn, async () => {
             if (act === 'save') { replace(await A('adminAnswer', { qid: q.id, answer: box.querySelector('[data-ans]').value, keep: [...keep], images: added })); toast('답변을 저장했어요. 학생은 확인 번호로 볼 수 있어요.'); }

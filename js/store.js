@@ -1,6 +1,6 @@
 /*
  * 데이터 저장소
- * 서버 모드: 메뉴·카드·문제·설정은 구글 Apps Script(드라이브), 문제 풀이 결과는 구글 시트에 저장 → 모든 기기가 같은 화면.
+ * Firebase 모드: 메뉴·카드·문제·설정, 문제 풀이 결과를 Firebase(Firestore)에 저장 → 모든 기기가 같은 화면. (js/fb.js)
  * 미리보기 모드: 서버에 연결되지 않았을 때만, 이 브라우저(localStorage)에 저장.
  */
 if (typeof structuredClone !== 'function') window.structuredClone = (o) => JSON.parse(JSON.stringify(o)); // 오래된 사파리용
@@ -94,46 +94,77 @@ const Store = (() => {
     return structuredClone(SAMPLE);
   };
 
-  /* ---------- 서버 모드: 구글 Apps Script(질문방과 같은 서버)에 저장 → 모든 기기가 같은 화면 ----------
-   * 열 때는 지난번에 받아 둔 내용(CACHE)을 먼저 보여 주고, 서버에서 새 내용이 오면 다시 그립니다.
-   * 고치면 잠깐 모았다가(0.7초) 서버로 보냅니다. */
-  const CACHE = 'esr-site-cache';
-  const PWK = 'esr-qna-pw'; // 서버 관리자 비밀번호 (질문방·학습지와 같음)
-  const canServer = typeof QnaAPI !== 'undefined' && QnaAPI.mode !== 'off';
-  let mode = 'preview', db = null, rev = 0, serverEmpty = false;
-  let hooks = {};
-  let serverMats = [];
+  /* ---------- Firebase 모드: 모든 기기가 같은 화면 ----------
+   * site/main 에 메뉴·카드·설정, quizzes/{id} 에 문제(정답 없음), answers/{id} 에 정답·해설 (js/fb.js)
+   * 학생은 문제집을 열 때 그 문제만 받고, 정답·해설은 제출한 뒤에 받습니다.
+   * 선생님은 모든 문제집을 정답까지 받아 두고, 고치면 잠깐 모았다가(0.7초) 바뀐 문서만 서버로 보냅니다.
+   * 다른 기기에서 고친 내용은 실시간으로 받아 다시 그립니다. */
+  const KEYS = ['answer', 'accept', 'explain'];
+  let mode = 'preview', db = null, rev = 0, siteExists = false;
+  let hooks = {}, serverMats = [];
+  let saved = {};          // 선생님: 문제집마다 마지막으로 서버에 저장한 모양 { pub, keys } (JSON 글자)
+  let fullLoaded = false;  // 선생님용으로 모든 문제집(정답 포함)을 받았는지
 
-  const siteOf = (d) => { const config = { ...d.config }; delete config.adminPassword; return { config, items: d.items, added: d.added }; };
-  const fromSite = (data) => {
-    const d = structuredClone(data);
-    d.config = { ...structuredClone(SAMPLE.config), ...d.config };
-    d.items = d.items || []; d.results = [];
+  const waitFB = (ms) => new Promise((res) => {
+    if (window.FB) return res(window.FB);
+    const t = setTimeout(() => res(null), ms);
+    window.addEventListener('fb-ready', () => { clearTimeout(t); res(window.FB); }, { once: true });
+  });
+  const pubOf = (q) => { const o = { ...q }; KEYS.forEach(k => delete o[k]); return o; };
+  const keyOf = (q) => ({ answer: q.answer ?? '', accept: q.accept || [], explain: q.explain || '' });
+  const snap = (qs) => ({ pub: JSON.stringify(qs.map(pubOf)), keys: JSON.stringify(qs.map(keyOf)) });
+  const metaOf = (it) => { if (!Array.isArray(it.questions)) return { ...it }; const { questions, ...m } = it; return { ...m, qcount: questions.length }; };
+  const siteOf = (d) => { const config = { ...d.config }; delete config.adminPassword; return { config, items: d.items.map(metaOf), added: d.added }; };
+  const fromSite = (s) => {
+    const d = { config: { ...structuredClone(SAMPLE.config), ...structuredClone(s.config || {}) }, items: structuredClone(s.items || []),
+      added: structuredClone(s.added || []), results: [] };
     migrate(d);
     return d;
   };
-  const writeCache = (r) => { try { localStorage.setItem(CACHE, JSON.stringify(r)); } catch (e) { /* 공간 부족은 무시 */ } };
-  const apply = (r) => {
-    mode = 'server'; rev = Number(r.rev) || 0; serverEmpty = !r.data;
-    db = r.data ? fromSite(r.data) : loadLocal(); // 서버가 비어 있으면 일단 이 브라우저 내용(처음엔 예시)
+  const quizItems = () => {
+    const secs = new Set(db.config.sections.filter(s => s.kind === 'quiz').map(s => s.id));
+    return db.items.filter(i => secs.has(i.section));
   };
+  const applySite = (s) => { siteExists = !!s; rev = s ? Number(s.rev) || 0 : 0; db = s ? fromSite(s) : loadLocal(); saved = {}; fullLoaded = false; };
+
+  // 선생님: 모든 문제집을 정답까지 받아 둠
+  async function loadFull() {
+    await Promise.all(quizItems().map(async (it) => {
+      if (siteExists) {
+        const [pub, keys] = await Promise.all([window.FB.loadQuiz(it.id), window.FB.loadKeys(it.id)]);
+        it.questions = pub.map((q, k) => ({ ...q, ...(keys[k] || {}) }));
+        saved[it.id] = snap(it.questions);
+      } else if (!Array.isArray(it.questions)) it.questions = [];
+    }));
+    fullLoaded = true;
+  }
 
   let timer = null, pushing = false, again = false, dirty = false;
   const state = (s, msg) => hooks.onSaveState && hooks.onSaveState(s, msg);
   async function push() {
     if (pushing) { again = true; return; }
-    const pw = sessionStorage.getItem(PWK);
-    if (!pw) return state('error', '관리자 로그인이 풀렸어요. 다시 로그인한 뒤 고쳐 주세요.');
+    const FB = window.FB;
+    if (!FB || !FB.isAdmin) return state('error', '선생님 계정으로 로그인해야 저장돼요. 다시 로그인해 주세요.');
+    if (!fullLoaded) return state('error', '문제집을 아직 다 불러오지 못했어요. 새로고침한 뒤 다시 고쳐 주세요.');
     pushing = true;
     try {
-      const data = siteOf(db);
-      const r = await QnaAPI.call('adminSiteSave', { pw, data, baseRev: rev });
-      rev = r.rev; serverEmpty = false;
-      writeCache({ rev, data });
+      const writes = {}, next = {}, ids = new Set();
+      db.items.forEach((it) => {
+        if (!Array.isArray(it.questions)) return;
+        ids.add(it.id);
+        const sn = snap(it.questions), old = saved[it.id], w = {};
+        if (!old || old.pub !== sn.pub) w.pub = it.questions.map(pubOf);
+        if (!old || old.keys !== sn.keys) w.keys = it.questions.map(keyOf);
+        if (w.pub || w.keys) writes[it.id] = w;
+        next[it.id] = sn;
+      });
+      Object.keys(saved).forEach((id) => { if (!ids.has(id)) writes[id] = null; }); // 지운 문제집
+      rev = await FB.saveSite(siteOf(db), writes, rev);
+      siteExists = true; saved = next;
       if (!again) { dirty = false; state('saved'); }
     } catch (e) {
       state('error', e.message === 'CONFLICT' ? '다른 기기에서 먼저 고쳐졌어요. 새로고침(F5)한 뒤 다시 고쳐 주세요.'
-        : e.auth ? '관리자 비밀번호가 맞지 않아요. 다시 로그인해 주세요.' : '서버에 저장하지 못했어요. (' + (e.message || '연결 오류') + ')');
+        : '서버에 저장하지 못했어요. (' + (e.message || '연결 오류') + ')');
     } finally {
       pushing = false;
       if (again) { again = false; push(); }
@@ -141,7 +172,7 @@ const Store = (() => {
   }
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-  // 저장: 미리보기는 localStorage, 서버 모드는 서버로
+  // 저장: 미리보기는 localStorage, Firebase 모드는 서버로
   const save = () => {
     if (mode !== 'server') {
       try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -155,24 +186,28 @@ const Store = (() => {
 
   return {
     get mode() { return mode; },
-    // 처음 한 번: 서버에서 사이트 내용 받기. onRemote = 서버의 새 내용이 왔을 때, onSaveState = 저장 상태
+    get fb() { return mode === 'server'; },
+    // 처음 한 번. onRemote = 다른 기기에서 고친 내용이 왔을 때, onSaveState = 저장 상태
     async init(h = {}) {
       hooks = h;
-      if (!canServer) { db = loadLocal(); return; }
-      let cached = null;
-      try { cached = JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (e) { cached = null; }
-      const fetching = QnaAPI.call('site');
-      if (cached && cached.data) {
-        apply(cached);
-        fetching.then((r) => {
-          writeCache(r);
-          if (dirty || (Number(r.rev) === rev && !!r.data)) return; // 그대로거나, 고치는 중이면 덮어쓰지 않음
-          apply(r); hooks.onRemote && hooks.onRemote();
-        }).catch(() => { /* 서버에 못 닿으면 받아 둔 내용으로 */ });
-        return;
+      const FB = await waitFB(10000);
+      if (!FB) { db = loadLocal(); return; } // Firebase를 못 불러오면 미리보기처럼
+      await FB.ready;
+      let s;
+      try { s = await FB.loadSite(); } catch (e) { db = loadLocal(); return; }
+      mode = 'server';
+      applySite(s);
+      if (!s) {
+        // Firebase가 아직 비어 있으면, 예전 서버(구글 Apps Script)에 있던 내용으로 보여 줌.
+        // 선생님이 로그인하면 이 내용이 Firebase로 옮겨져요.
+        try { const old = await QnaAPI.old('site'); if (old && old.data) db = fromSite(old.data); } catch (e) { /* 없으면 예시 */ }
       }
-      try { const r = await fetching; writeCache(r); apply(r); }
-      catch (e) { mode = 'preview'; db = loadLocal(); } // 서버가 아직 이 기능을 모르면(새 버전 배포 전) 예전처럼
+      if (FB.isAdmin) { try { await loadFull(); } catch (e) { /* 아래에서 다시 */ } }
+      FB.watchSite((next) => {
+        if (!next || Number(next.rev) === rev || dirty || pushing) return;
+        applySite(next);
+        (FB.isAdmin ? loadFull() : Promise.resolve()).then(() => hooks.onRemote && hooks.onRemote()).catch(() => {});
+      });
     },
     async getConfig() { return structuredClone(db.config); },
     async saveConfig(cfg) { db.config = { ...db.config, ...cfg }; save(); },
@@ -188,6 +223,12 @@ const Store = (() => {
       return [...fromServer, ...fromRepo, ...structuredClone(db.items)];
     },
     async getItem(id) { return structuredClone(db.items.find(i => i.id === id) || null); },
+    // 학생: 문제집을 열 때 문제만 받기 (정답·해설 없음)
+    async ensureQuiz(id) {
+      const it = db.items.find(i => i.id === id);
+      if (!it || Array.isArray(it.questions)) return;
+      it.questions = mode === 'server' && siteExists ? await window.FB.loadQuiz(id) : [];
+    },
     async saveItem(item) {
       if (!item.id) { item.id = uid(); db.items.push(item); }
       else {
@@ -206,22 +247,22 @@ const Store = (() => {
       [db.items[a], db.items[b]] = [db.items[b], db.items[a]];
       save();
     },
-    async submitResult(r) {
-      if (mode === 'server') return QnaAPI.call('quizSubmit', { result: r });
-      db.results.push({ ...r, time: new Date().toISOString() }); save();
-    },
+    // 미리보기 모드의 결과 저장
+    async submitResult(r) { db.results.push({ ...r, time: new Date().toISOString() }); save(); },
+    // Firebase 모드: 답안 제출 → 정답·해설 받기
+    async submitQuiz(r) { return window.FB.submit(r); },
     async getResults() {
-      if (mode === 'server') return QnaAPI.call('adminResults', { pw: sessionStorage.getItem(PWK) });
+      if (mode === 'server') return window.FB.adminResults();
       return structuredClone(db.results);
     },
     async clearResults() { db.results = []; save(); },
-    // 서버 모드: Apps Script에 적은 비밀번호로 확인. 서버가 비어 있으면 지금 보이는 내용으로 서버를 시작합니다.
-    async checkAdmin(pw) {
-      if (mode !== 'server') return pw === db.config.adminPassword;
-      try { await QnaAPI.call('adminCheck', { pw }); }
-      catch (e) { if (e.auth) return false; throw e; }
-      sessionStorage.setItem(PWK, pw);
-      if (serverEmpty) { dirty = true; await push(); }
+    async checkAdmin(pw) { return pw === db.config.adminPassword; }, // 미리보기 모드
+    // Firebase 모드: 구글 계정으로 선생님 로그인. 서버가 비어 있으면 지금 보이는 내용으로 시작합니다.
+    async adminSignIn() {
+      if (!window.FB.isAdmin) await window.FB.signIn();
+      if (!window.FB.isAdmin) return false;
+      if (!fullLoaded) await loadFull();
+      if (!siteExists) { dirty = true; await push(); }
       return true;
     },
     async resetAll() { db = structuredClone(SAMPLE); save(); },
